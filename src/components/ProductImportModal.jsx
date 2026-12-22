@@ -28,7 +28,15 @@ const withKey = (row) => ({ ...row, _key: `r${++keySeq}` });
  * The server parses the file (step 1) and does the authoritative validation on save (step 2);
  * the red rows and counts here are only a convenience.
  */
-export default function ProductImportModal({ open, mode, categories = [], onClose, onImported }) {
+const COMPANY_SOURCE_LABEL = {
+  godown: 'from the GODOWN column (the BRAND column is kept as Manufacturer)',
+  column: 'from the Company / Brand column',
+  file: 'from the file',
+  'godown+file': 'from the GODOWN column and the file',
+  'column+file': 'from the Company / Brand column and the file',
+};
+
+export default function ProductImportModal({ open, mode, categories = [], brands = [], onClose, onImported }) {
   const isPdf = mode === 'pdf';
   const accept = isPdf ? '.pdf' : '.xlsx,.csv';
 
@@ -47,11 +55,14 @@ export default function ProductImportModal({ open, mode, categories = [], onClos
   const [category, setCategory] = useState(undefined);
   const [createBrands, setCreateBrands] = useState(true);
   const [result, setResult] = useState(null);
+  const [detected, setDetected] = useState(null);       // company detection from the server
+  const [fileCompany, setFileCompany] = useState('');   // company for rows that have none
 
   const reset = () => {
     setStep('upload'); setParsing(false); setSaving(false); setError(''); setFileName('');
     setFields([]); setVisible([]); setIgnoredHeaders([]); setWarning(''); setRows([]);
     setSearch(''); setPage(1); setCategory(undefined); setCreateBrands(true); setResult(null);
+    setDetected(null); setFileCompany('');
   };
   const close = () => { reset(); onClose(); };
 
@@ -67,6 +78,8 @@ export default function ProductImportModal({ open, mode, categories = [], onClos
         setVisible(d.fields.filter(f => f.key === 'name' || d.matchedFields.includes(f.key)).map(f => f.key));
         setIgnoredHeaders(d.ignoredHeaders || []);
         setWarning(d.warning || '');
+        setDetected(d.company || null);
+        setFileCompany(d.company?.fileCompany || '');
         setRows(d.rows.map(withKey));
         setFileName(d.fileName || file.name);
         setStep('preview');
@@ -97,6 +110,20 @@ export default function ProductImportModal({ open, mode, categories = [], onClos
 
   const validRows = rows.filter(r => String(r.name ?? '').trim());
   const missingNameCount = rows.length - validRows.length;
+  // Company of each row as it will be saved: its own cell, else the company picked for the file.
+  const companyOf = (r) => String(r.brand ?? '').trim() || fileCompany.trim();
+  const companyCounts = useMemo(() => {
+    const m = new Map();
+    for (const r of validRows) { const c = companyOf(r) || ''; m.set(c, (m.get(c) || 0) + 1); }
+    return [...m].sort((a, b) => b[1] - a[1]);
+  }, [validRows, fileCompany]); // eslint-disable-line react-hooks/exhaustive-deps
+  const withoutCompany = companyCounts.find(([c]) => !c)?.[1] || 0;
+  const companyChoices = useMemo(() => {
+    const names = new Set(brands.map(b => b.name).filter(Boolean));
+    for (const [c] of companyCounts) if (c) names.add(c);
+    if (detected?.fileCompany) names.add(detected.fileCompany);
+    return [...names].sort((a, b) => a.localeCompare(b)).map(n => ({ value: n, label: n }));
+  }, [brands, companyCounts, detected]);
   
 
   const fieldByKey = useMemo(() => Object.fromEntries(fields.map(f => [f.key, f])), [fields]);
@@ -164,7 +191,7 @@ export default function ProductImportModal({ open, mode, categories = [], onClos
         visible.forEach(k => { out[k] = r[k] ?? ''; });
         return out;
       });
-      const res = await productService.saveImportRows({ rows: payloadRows, defaultCategory: category, createBrands });
+      const res = await productService.saveImportRows({ rows: payloadRows, defaultCategory: category, createBrands, defaultBrand: fileCompany.trim() || undefined });
       const d = res.data;
       if (d.imported > 0) onImported?.();
       if (d.imported > 0 && !d.errors.length) {
@@ -192,9 +219,11 @@ export default function ProductImportModal({ open, mode, categories = [], onClos
       ? [
         <Button key="b" icon={<ArrowLeftOutlined />} onClick={reset} disabled={saving}>Choose another file</Button>,
         <Button key="c" onClick={close} disabled={saving}>Cancel</Button>,
-        <Button key="s" type="primary" loading={saving} disabled={!validRows.length} onClick={handleSave}>
-          Save {validRows.length} Product{validRows.length === 1 ? '' : 's'}
-        </Button>,
+        <Tooltip key="s" title={withoutCompany ? `${withoutCompany} row(s) have no company yet` : ''}>
+          <Button type="primary" loading={saving} disabled={!validRows.length || withoutCompany > 0} onClick={handleSave}>
+            Save {validRows.length} Product{validRows.length === 1 ? '' : 's'}
+          </Button>
+        </Tooltip>,
       ]
       : [
         <Button key="back" disabled={!rows.length} onClick={() => setStep('preview')}>Back to fix rows</Button>,
@@ -225,6 +254,34 @@ export default function ProductImportModal({ open, mode, categories = [], onClos
 
       {step === 'preview' && (
         <>
+          <div className={`mb-3 rounded-lg border p-3 ${withoutCompany ? 'border-orange-300 bg-orange-50' : 'border-green-200 bg-green-50'}`}>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="font-semibold">Company:</span>
+              {companyCounts.filter(([c]) => c).map(([c, n]) => (
+                <Tag key={c} color={brands.some(b => b.name?.toLowerCase() === c.toLowerCase()) ? 'blue' : 'gold'}>{c}: {n}</Tag>
+              ))}
+              {withoutCompany > 0 && <Tag color="red">No company: {withoutCompany}</Tag>}
+              <span className="text-gray-500 text-xs">
+                {detected?.source && detected.source !== 'none'
+                  ? `Detected ${COMPANY_SOURCE_LABEL[detected.source] || ''}${detected.fileCompany ? ` (${detected.fileCompany}, from the ${detected.fileCompanyFrom})` : ''}.`
+                  : 'No company was found in the file.'}
+                {' '}Gold = new company, added to the Brand master on save.
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 mt-2">
+              <span className="text-sm">Company for rows without one</span>
+              <Select
+                showSearch allowClear className="w-72" placeholder="Pick the company of this file"
+                aria-label="Company for rows without a company"
+                value={fileCompany || undefined}
+                onChange={v => setFileCompany(v || '')}
+                options={companyChoices}
+                optionFilterProp="label"
+                notFoundContent="Type the company name in the Company (Brand) column instead"
+              />
+              {withoutCompany > 0 && <span className="text-xs text-orange-700">Pick a company or fill the Company (Brand) cells. Products are never saved without a company.</span>}
+            </div>
+          </div>
           {warning && <Alert className="mb-3" type="warning" showIcon message={warning} />}
           <div className="mb-3 flex flex-wrap gap-3 items-center">
             <span className="text-sm font-medium">Default category</span>

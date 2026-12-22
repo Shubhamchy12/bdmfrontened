@@ -1,5 +1,6 @@
-import { useState, useRef, useEffect, useCallback } from 'react'
-import { Plus, Search, Trash2, Package, Eye, Edit2, X, ChevronDown, RotateCcw, Layers, CheckCircle, XCircle, ChevronLeft, ChevronRight, Download, Lock, Users, Globe, Upload, Ban } from 'lucide-react'
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import { Plus, Search, Trash2, Package, Eye, Edit2, X, ChevronDown, RotateCcw, Layers, CheckCircle, XCircle, ChevronLeft, ChevronRight, Download, Lock, Users, Globe, Upload, Ban, Printer } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import usePermissions, { MODULES, productApi, companyApi } from './productApi'
 import { useAuth } from '../../../context/AuthContext.jsx'
 import api, { resolveUploadUrl } from '../../../config/api.js'
@@ -1632,8 +1633,14 @@ function ProductFormModal({ editProduct, brands, categories, subCategories, ware
 // ══════════════════════════════════════════════════════════════
 // PRODUCT DETAIL VIEW MODAL — clean full-detail layout
 // ══════════════════════════════════════════════════════════════
+// Opens Sticker Print with this product ticked. Printing needs products.update or grn.entry.
+const stickerPrintPath = (p) => `/sticker-print?productId=${encodeURIComponent(p._id || p.id)}`
+const STICKER_PRINT_PERMISSIONS = ['products.update', 'grn.entry']
+
 function ProductViewModal({ product: p, loading, onClose, onEdit, canEdit, canExport }) {
   const [imgIdx, setImgIdx] = useState(0)
+  const navigate = useNavigate()
+  const { hasAnyPermission } = useAuth()
   if (!p) return null
 
   const images = (p.image_urls || []).filter(Boolean)
@@ -1928,6 +1935,11 @@ function ProductViewModal({ product: p, loading, onClose, onEdit, canEdit, canEx
         {/* ── Footer ── */}
         <div className="modal-footer" style={{ position:'sticky', bottom:0, background:'var(--surface)', zIndex:10 }}>
           <button className="btn btn-secondary" onClick={onClose}>Close</button>
+          {!p.is_platform_product && hasAnyPermission(STICKER_PRINT_PERMISSIONS) && (
+            <button className="btn btn-sm btn-secondary" onClick={() => navigate(stickerPrintPath(p))} style={{ gap:5 }}>
+              <Printer size={13}/> Print Sticker
+            </button>
+          )}
           {canExport && (
             <button className="btn btn-sm" onClick={() => downloadProduct(p)}
               style={{ background:'var(--info)', color:'#fff', gap:5 }}>
@@ -2549,7 +2561,9 @@ export default function ProductManagement({
   mode = 'admin',
 }) {
   const { canPerform, hasFeature } = usePermissions()
-  const { user } = useAuth()
+  const { user, hasAnyPermission } = useAuth()
+  const navigate = useNavigate()
+  const canPrintSticker = hasAnyPermission(STICKER_PRINT_PERMISSIONS)
   const isSuperAdmin = ['super_admin', 'owner'].includes(user?.role)
   const mayCreate = canPerform(MODULES.PRODUCTS, 'create')
   const mayEdit = canPerform(MODULES.PRODUCTS, 'edit')
@@ -2695,6 +2709,43 @@ export default function ProductManagement({
     const isExternal = t === 'Wholesaler' || t === 'Retailer'
     return mode === 'external' ? isExternal : !isExternal
   }).concat(partnerGranted)
+  // ── Company view ─────────────────────────────────────────────
+  // Every product belongs to one company (its brand: BDM TILES, Parryware, JK ...). The page
+  // shows one company at a time, BDM first; the others stay hidden until picked. Products
+  // without a company are listed under "Unassigned" so they are never lost.
+  const companyView = mode !== 'external'
+  const UNASSIGNED = '__unassigned__'
+  const [company, setCompany] = useState('')
+  const brandIdOfProduct = (p) => String(p.brand_id?._id || p.brand_id || '')
+  const companyOptions = useMemo(() => {
+    if (!companyView) return []
+    const names = new Map(brands.map(b => [String(b._id || b.id), b.name]))
+    const counts = new Map()
+    for (const p of catalogProducts) {
+      const id = brandIdOfProduct(p) || UNASSIGNED
+      counts.set(id, (counts.get(id) || 0) + 1)
+      if (id !== UNASSIGNED && !names.has(id)) names.set(id, p.brand_id?.name || p.brand_name || 'Unknown company')
+    }
+    const isBdm = (n) => /^bdm\b/i.test(String(n || '').trim())
+    const opts = [...counts.keys()].filter(id => id !== UNASSIGNED).map(id => ({ value: id, name: names.get(id) || 'Unknown company', count: counts.get(id) }))
+    opts.sort((a, b) => (isBdm(b.name) - isBdm(a.name)) || a.name.localeCompare(b.name))
+    // BDM is listed even before it has products, because it is the default view.
+    const bdmBrand = brands.find(b => isBdm(b.name))
+    if (bdmBrand && !opts.some(o => o.value === String(bdmBrand._id || bdmBrand.id))) opts.unshift({ value: String(bdmBrand._id || bdmBrand.id), name: bdmBrand.name, count: 0 })
+    if (counts.get(UNASSIGNED)) opts.push({ value: UNASSIGNED, name: 'Unassigned (no company)', count: counts.get(UNASSIGNED) })
+    return opts
+  }, [companyView, brands, catalogProducts]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Default: BDM. If the chosen company disappears (e.g. its last product deleted), go back to BDM.
+  useEffect(() => {
+    if (!companyView || !companyOptions.length) return
+    if (company && companyOptions.some(o => o.value === company)) return
+    setCompany(companyOptions[0].value)
+  }, [companyView, companyOptions, company])
+  const selectedCompany = companyOptions.find(o => o.value === company) || null
+  // The rest of the page (stats, filters, table) only ever sees the selected company's products.
+  const companyProducts = companyView
+    ? (company ? catalogProducts.filter(p => (brandIdOfProduct(p) || UNASSIGNED) === company) : [])
+    : catalogProducts
   const productTableLoading = isSuperAdmin ? adminLoading : loadingData
   const currentCompanyId = user?.company_id?._id || user?.company_id || ''
   const isOwnedProduct = (product) => {
@@ -2717,10 +2768,10 @@ export default function ProductManagement({
   })
 
   // unique values for dynamic filter dropdowns
-  const uniqueSizes  = [...new Set(catalogProducts.map(p => p.size).filter(Boolean))].sort()
-  const uniqueFinish = [...new Set(catalogProducts.map(p => p.finish).filter(Boolean))].sort()
-  const uniqueTypes  = [...new Set(catalogProducts.map(p => p.tile_type).filter(Boolean))].sort()
-  const uniqueApps   = [...new Set(catalogProducts.map(p => p.application).filter(Boolean))].sort()
+  const uniqueSizes  = [...new Set(companyProducts.map(p => p.size).filter(Boolean))].sort()
+  const uniqueFinish = [...new Set(companyProducts.map(p => p.finish).filter(Boolean))].sort()
+  const uniqueTypes  = [...new Set(companyProducts.map(p => p.tile_type).filter(Boolean))].sort()
+  const uniqueApps   = [...new Set(companyProducts.map(p => p.application).filter(Boolean))].sort()
   // ── Owner / warehouse aware filter options (external products page) ──
   const isExt = mode === 'external'
   const ownerIdOf = (p) => String(p.company_id?._id || p.company_id || '')
@@ -2729,7 +2780,7 @@ export default function ProductManagement({
     list.forEach(o => { if (o.value && o.label && !seen.has(o.value)) seen.set(o.value, o) })
     return [...seen.values()].sort((a, b) => String(a.label).localeCompare(String(b.label)))
   }
-  const scopedProducts = (isExt && filterOwner) ? catalogProducts.filter(p => ownerIdOf(p) === filterOwner) : catalogProducts
+  const scopedProducts = (isExt && filterOwner) ? companyProducts.filter(p => ownerIdOf(p) === filterOwner) : companyProducts
   const ownerOpts = isExt ? uniqOpts(catalogProducts.map(p => ({
     value: ownerIdOf(p),
     label: p.company_id?.name ? `${p.company_id.name}${p.company_id.company_code ? ` (${p.company_id.company_code})` : ''}` : '',
@@ -2761,7 +2812,7 @@ export default function ProductManagement({
     setFilterType(''); setFilterApp(''); setFilterOwner(''); setFilterWarehouse('')
   }
 
-  const filtered = catalogProducts.filter(p => {
+  const filtered = companyProducts.filter(p => {
     const q = search.toLowerCase()
     const owner = p.company_id && typeof p.company_id === 'object' && (p.company_id.name || p.company_id.company_code)
       ? p.company_id
@@ -2799,7 +2850,12 @@ export default function ProductManagement({
 
   // Reset to the first page whenever the search text or any filter changes,
   // so the user never lands on an out-of-range page after narrowing results.
-  useEffect(() => { setPage(1) }, [search, filterBrand, filterCat, filterSubCat, filterStatus, filterSize, filterFinish, filterType, filterApp, filterOwner, filterWarehouse])
+  useEffect(() => { setPage(1) }, [company, search, filterBrand, filterCat, filterSubCat, filterStatus, filterSize, filterFinish, filterType, filterApp, filterOwner, filterWarehouse])
+  // Another company's filters do not carry over (its sizes, finishes ... are different).
+  useEffect(() => {
+    setFilterBrand(''); setFilterSize(''); setFilterFinish(''); setFilterType(''); setFilterApp('')
+    setSelectedIds(new Set())
+  }, [company])
 
   // ── Bulk "Select All" helpers ──────────────────────────────
   // Selects every product currently shown after filters (across all pages).
@@ -3049,6 +3105,45 @@ export default function ProductManagement({
         </div>
       ) : null}
 
+      {/* Company selector: one company's products at a time */}
+      {companyView && (
+        <div className="card" data-testid="company-bar" style={{ marginBottom: 14, padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', borderLeft: '4px solid #FF5F03' }}>
+          <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Company</span>
+          <select
+            aria-label="Company"
+            value={company}
+            onChange={e => setCompany(e.target.value)}
+            disabled={!companyOptions.length}
+            style={{ minWidth: 260, height: 36, padding: '0 10px', borderRadius: 8, border: '1.5px solid #FF5F03', fontSize: 14, fontWeight: 700, color: 'var(--text)', background: '#FFF7F2', cursor: 'pointer' }}
+          >
+            {!companyOptions.length && <option value="">No company yet</option>}
+            {companyOptions.map(o => <option key={o.value} value={o.value}>{o.name} ({o.count})</option>)}
+          </select>
+          <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+            {selectedCompany
+              ? <>Showing only <b style={{ color: 'var(--text)' }}>{selectedCompany.name}</b> products: {selectedCompany.count}.{companyOptions.length > 1 ? ` ${companyOptions.length - 1} other compan${companyOptions.length - 1 === 1 ? 'y is' : 'ies are'} hidden.` : ''}</>
+              : 'Add or import products to see them here, company by company.'}
+          </span>
+          {companyOptions.length > 1 && (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginLeft: 'auto' }}>
+              {companyOptions.slice(0, 8).map(o => (
+                <button
+                  key={o.value}
+                  type="button"
+                  onClick={() => setCompany(o.value)}
+                  style={{
+                    padding: '4px 10px', borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                    border: `1px solid ${o.value === company ? '#FF5F03' : 'var(--border)'}`,
+                    background: o.value === company ? '#FF5F03' : 'var(--surface)',
+                    color: o.value === company ? '#fff' : 'var(--text)',
+                  }}
+                >{o.name} · {o.count}</button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Stats */}
       {(() => {
         const STAT_STYLES = {
@@ -3057,9 +3152,9 @@ export default function ProductManagement({
           discontinued: { bg: '#FEF2F2', iconBg: '#FEE2E2', iconColor: '#DC2626', textColor: '#B91C1C', borderColor: '#FECACA' },
         }
         const stats = [
-          { label: 'Total Products', val: catalogProducts.length,                                            type: 'all'      },
-          { label: 'Active',         val: catalogProducts.filter(p => p.is_active !== false).length,  type: 'active'   },
-          { label: 'Discontinued',   val: catalogProducts.filter(p => p.is_active === false).length,  type: 'discontinued' },
+          { label: 'Total Products', val: companyProducts.length,                                            type: 'all'      },
+          { label: 'Active',         val: companyProducts.filter(p => p.is_active !== false).length,  type: 'active'   },
+          { label: 'Discontinued',   val: companyProducts.filter(p => p.is_active === false).length,  type: 'discontinued' },
         ]
         return (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 16 }}>
@@ -3128,8 +3223,11 @@ export default function ProductManagement({
               opts={ownerOpts} />
           )}
 
-          <FS val={filterBrand} setVal={setFilterBrand} ph="Brand"
-            opts={brandOpts} />
+          {/* On the main page the company selector above replaces the brand filter. */}
+          {!companyView && (
+            <FS val={filterBrand} setVal={setFilterBrand} ph="Brand"
+              opts={brandOpts} />
+          )}
 
           <FS val={filterCat} setVal={v => { setFilterCat(v); setFilterSubCat('') }} ph="Category"
             opts={catOpts} />
@@ -3206,7 +3304,7 @@ export default function ProductManagement({
               fontSize:11.5, fontWeight:800, color:'#1E2D4A', background:'#F4F6FA',
               border:'1px solid #000', padding:'2px 10px', borderRadius:4, letterSpacing:'.2px',
             }}>
-              {filtered.length}{filtered.length !== catalogProducts.length ? ` of ${catalogProducts.length}` : ''}
+              {filtered.length}{filtered.length !== companyProducts.length ? ` of ${companyProducts.length}` : ''}
             </span>
           </span>
           <div style={{ display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
@@ -3593,6 +3691,11 @@ export default function ProductManagement({
                         <button className="btn btn-ghost btn-xs" title="View Full Details" onClick={()=>openView(p)} style={{ color:'#059669' }}>
                           <Eye size={13}/>
                         </button>
+                        {mode !== 'external' && canPrintSticker && !p.is_platform_product && (
+                          <button className="btn btn-ghost btn-xs" title="Print Sticker" onClick={()=>navigate(stickerPrintPath(p))} style={{ color:'#7C3AED' }}>
+                            <Printer size={13}/>
+                          </button>
+                        )}
                         {mode !== 'external' && mayEdit && canManage && (
                           <button className="btn btn-ghost btn-xs" title="Edit" onClick={()=>openEdit(p)} style={{ color:'#3B82F6' }}>
                             <Edit2 size={13}/>

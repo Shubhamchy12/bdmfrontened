@@ -1,4 +1,5 @@
 import {
+  Printer,
   Home,
   Users,
   Package,
@@ -647,7 +648,8 @@ const menuConfig = {
     title: 'CRM',
     icon: Users2,
     hasSubmenu: true,
-    modulePermissions: ['lead.view', 'lead.followup', 'lead.app', 'lead.create'],
+    // The product permissions are here for Sticker Print, which is gated like the Product page.
+    modulePermissions: ['lead.view', 'lead.followup', 'lead.app', 'lead.create', 'product.master', 'products.create', 'products.update', 'products.delete'],
     items: [
       {
         id: 'add-lead',
@@ -685,6 +687,15 @@ const menuConfig = {
         icon: Users,
         path: '/crm/customer-360',
         permission: 'lead.view',
+      },
+      {
+        id: 'sticker-print',
+        title: 'Sticker Print',
+        icon: Printer,
+        path: '/sticker-print',
+        // Same gate as the Product page. Printing itself also needs products.update or
+        // grn.entry; the page hides the print buttons otherwise and the API refuses them.
+        permissions: ['product.master', 'products.create', 'products.update', 'products.delete'],
       },
     ],
   },

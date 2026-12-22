@@ -65,6 +65,7 @@ import SupplierSchemePage from './pages/purchase/SupplierSchemePage.jsx';
 import BankReconciliationPage from './pages/finance/BankReconciliationPage.jsx';
 import AdvancedReportsPage from './pages/reports/AdvancedReportsPage.jsx';
 import BarcodeLabelPage from './pages/inventory/BarcodeLabelPage.jsx';
+import StickerPrintPage from './pages/sticker/StickerPrintPage.jsx';
 import TileCalculatorPage from './pages/tools/TileCalculatorPage.jsx';
 import TaskManagementPage from './pages/system/TaskManagementPage.jsx';
 import DocumentManagementPage from './pages/system/DocumentManagementPage.jsx';
@@ -770,6 +771,7 @@ const App = () => {
         <Route path="/finance/bank-reconciliation" element={<ProtectedRoute requiredPermission="reconciliation"><BankReconciliationPage /></ProtectedRoute>} />
         <Route path="/reports/advanced" element={<ProtectedRoute requiredPermission="reports.profit"><AdvancedReportsPage /></ProtectedRoute>} />
         <Route path="/inventory/barcode-labels" element={<ProtectedRoute requiredPermission="stock.view"><BarcodeLabelPage /></ProtectedRoute>} />
+        <Route path="/sticker-print" element={<ProtectedRoute requiredAnyPermissions={['product.master', 'products.create', 'products.update', 'products.delete']}><StickerPrintPage /></ProtectedRoute>} />
         <Route path="/tools/tile-calculator" element={<ProtectedRoute requiredPermission="dashboard.view"><TileCalculatorPage /></ProtectedRoute>} />
         <Route path="/system/tasks" element={<ProtectedRoute requiredPermission="task.management"><TaskManagementPage /></ProtectedRoute>} />
         <Route path="/system/documents" element={<ProtectedRoute requiredPermission="document.management"><DocumentManagementPage /></ProtectedRoute>} />

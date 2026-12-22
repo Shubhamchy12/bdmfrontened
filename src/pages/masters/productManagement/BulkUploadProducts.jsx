@@ -9,11 +9,12 @@ import api from '../../../config/api.js'
 export default function BulkUploadProducts({ onClose, onDone }) {
   const [mode, setMode] = useState(null)
   const [categories, setCategories] = useState([])
+  const [brands, setBrands] = useState([])
 
   useEffect(() => {
     api.get('/products/filter-options')
-      .then(res => setCategories(res?.data?.categories || []))
-      .catch(() => setCategories([]))
+      .then(res => { setCategories(res?.data?.categories || []); setBrands(res?.data?.brands || []) })
+      .catch(() => { setCategories([]); setBrands([]) })
   }, [])
 
   if (mode === 'catalogue') {
@@ -25,6 +26,7 @@ export default function BulkUploadProducts({ onClose, onDone }) {
         open
         mode={mode}
         categories={categories}
+        brands={brands}
         onClose={onClose}
         onImported={() => onDone?.()}
       />

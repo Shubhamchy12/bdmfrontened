@@ -1,7 +1,14 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Table, Button, Input, Select, Tag, Space, Form, InputNumber, Modal, message, Tooltip, Row, Col, Card, Statistic, DatePicker, Checkbox } from 'antd';
-import { PlusOutlined, SearchOutlined, ReloadOutlined, RollbackOutlined, ExperimentOutlined } from '@ant-design/icons';
+import { PlusOutlined, SearchOutlined, ReloadOutlined, RollbackOutlined, ExperimentOutlined, PrinterOutlined } from '@ant-design/icons';
+import { useNavigate } from 'react-router-dom';
 import api from '../../config/api.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+
+// The Sticker Print page takes at most 50 products from a link.
+const MAX_STICKER_PRODUCTS = 50;
+const STICKER_PAGE_PERMISSIONS = ['product.master', 'products.create', 'products.update', 'products.delete'];
+const productIdOf = (sample) => String(sample?.product?._id || sample?.product || '');
 import dayjs from 'dayjs';
 
 const { Option } = Select;
@@ -29,6 +36,18 @@ const getStatusColor = (status) => {
 };
 
 const SampleManagement = () => {
+  const navigate = useNavigate();
+  const { hasAnyPermission } = useAuth();
+  const canSticker = hasAnyPermission(STICKER_PAGE_PERMISSIONS);
+  const [selectedRowKeys, setSelectedRowKeys] = useState([]);
+  const [selectedSamples, setSelectedSamples] = useState({}); // id -> sample, kept across pages
+  // Opens Sticker Print with these products ticked (Zebra print, ZPL download or browser print there).
+  const openStickers = (productIds) => {
+    const ids = [...new Set(productIds.filter(Boolean))];
+    if (!ids.length) return message.info('These samples have no product to print.');
+    if (ids.length > MAX_STICKER_PRODUCTS) message.warning(`Only the first ${MAX_STICKER_PRODUCTS} products are opened. Print the rest in a second round.`);
+    navigate(`/sticker-print?productIds=${ids.slice(0, MAX_STICKER_PRODUCTS).join(',')}`);
+  };
   const [samples, setSamples] = useState([]);
   const [loading, setLoading] = useState(false);
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20, total: 0 });
@@ -41,9 +60,13 @@ const SampleManagement = () => {
   const [returningId, setReturningId] = useState(null);
   const [returnCondition, setReturnCondition] = useState('good');
   const [returnNotes, setReturnNotes] = useState('');
-  const [products, setProducts] = useState([]);
-  const [productSearch, setProductSearch] = useState('');
+  // Company first, then its products: { [brandId]: product[] }, loaded once per company.
+  const [companies, setCompanies] = useState([]);
+  const [productsByCompany, setProductsByCompany] = useState({});
+  const [loadingCompanies, setLoadingCompanies] = useState([]);
   const [form] = Form.useForm();
+  const selectedCompanies = Form.useWatch('companies', form) || [];
+  const selectedProducts = Form.useWatch('products', form) || [];
 
   const fetchStats = useCallback(async () => {
     try {
@@ -76,31 +99,90 @@ const SampleManagement = () => {
   useEffect(() => { fetchSamples(); }, [fetchSamples]);
   useEffect(() => { fetchStats(); }, [fetchStats]);
 
-  const searchProducts = useCallback(async (val) => {
-    if (!val || val.length < 2) { setProducts([]); return; }
-    try {
-      const res = await api.get('/products', { params: { search: val, limit: 20 } });
-      if (res.success) setProducts(res.data || []);
-    } catch { /* ignore */ }
-  }, []);
-
+  // Companies = the Brand master (BDM TILES, Parryware, JK ...), as on the Product Master page.
   useEffect(() => {
-    const timer = setTimeout(() => { searchProducts(productSearch); }, 300);
-    return () => clearTimeout(timer);
-  }, [productSearch, searchProducts]);
+    if (!modalOpen || companies.length) return;
+    api.get('/products/filter-options')
+      .then(res => {
+        const list = (res?.data?.brands || []).map(b => ({ value: String(b._id), label: b.name }));
+        // BDM first, then A-Z.
+        list.sort((a, b) => (/^bdm\b/i.test(b.label) - /^bdm\b/i.test(a.label)) || a.label.localeCompare(b.label));
+        setCompanies(list);
+      })
+      .catch(() => message.error('Could not load the company list.'));
+  }, [modalOpen, companies.length]);
 
+  // Every product of each selected company (the products API returns at most 100 per page).
+  useEffect(() => {
+    const missing = selectedCompanies.filter(id => !productsByCompany[id] && !loadingCompanies.includes(id));
+    if (!missing.length) return;
+    setLoadingCompanies(l => [...l, ...missing]);
+    missing.forEach(async (id) => {
+      try {
+        const all = [];
+        for (let page = 1; page <= 100; page++) {
+          const res = await api.get('/products', { params: { brand: id, page, limit: 100 } });
+          const batch = res.data || [];
+          all.push(...batch);
+          if (batch.length < 100) break;
+        }
+        setProductsByCompany(m => ({ ...m, [id]: all }));
+      } catch (err) {
+        message.error(err.message || 'Could not load the products of this company.');
+        setProductsByCompany(m => ({ ...m, [id]: [] })); // no endless retry; reopen the form to try again
+      } finally {
+        setLoadingCompanies(l => l.filter(x => x !== id));
+      }
+    });
+  }, [selectedCompanies, productsByCompany, loadingCompanies]);
+
+  // Removing a company also removes its products from the selection.
+  const onCompaniesChange = (ids) => {
+    const keep = new Set(ids.flatMap(id => (productsByCompany[id] || []).map(p => String(p._id))));
+    form.setFieldValue('products', (form.getFieldValue('products') || []).filter(pid => keep.has(pid)));
+  };
+
+  const productOptions = selectedCompanies
+    .filter(id => productsByCompany[id])
+    .map(id => ({
+      label: `${companies.find(c => c.value === id)?.label || 'Company'} (${productsByCompany[id].length})`,
+      options: productsByCompany[id].map(p => ({
+        value: String(p._id),
+        label: `${p.productCode || ''} - ${p.itemName || ''}${p.tileSize ? ` (${p.tileSize})` : ''}`,
+      })),
+    }));
+
+  // One sample per selected product, all with the same issue details.
   const handleIssue = async () => {
     try {
-      const values = await form.validateFields();
+      const { companies: _c, products: productIds, ...values } = await form.validateFields();
       if (values.expectedReturnDate) values.expectedReturnDate = values.expectedReturnDate.format('YYYY-MM-DD');
       setLoading(true);
-      const res = await api.post('/samples', values);
-      if (res.success) {
-        message.success('Sample issued');
-        setModalOpen(false);
-        form.resetFields();
+      let ok = 0; const failed = [];
+      for (const product of productIds) {
+        try { const res = await api.post('/samples', { ...values, product }); if (res.success) ok++; else failed.push(product); }
+        catch { failed.push(product); }
+      }
+      if (ok) {
+        message.success(`${ok} sample${ok === 1 ? '' : 's'} issued.`);
         fetchSamples();
         fetchStats();
+        const printed = productIds.filter(id => !failed.includes(id));
+        if (canSticker && printed.length) {
+          Modal.confirm({
+            title: 'Print stickers for these samples?',
+            content: `${printed.length} product${printed.length === 1 ? '' : 's'} will open in Sticker Print, ready for the Zebra printer.`,
+            okText: 'Print Stickers', cancelText: 'Not now', icon: <PrinterOutlined />,
+            onOk: () => openStickers(printed),
+          });
+        }
+      }
+      if (failed.length) {
+        message.error(`${failed.length} product${failed.length === 1 ? '' : 's'} could not be issued; they are still selected.`);
+        form.setFieldValue('products', failed);
+      } else {
+        setModalOpen(false);
+        form.resetFields();
       }
     } catch (err) {
       if (err.errorFields) return;
@@ -166,6 +248,12 @@ const SampleManagement = () => {
       title: 'Actions', key: 'actions', width: 120, fixed: 'right',
       render: (_, record) => (
         <Space size="small">
+          {canSticker && productIdOf(record) && (
+            <Tooltip title="Print Sticker">
+              <Button type="text" size="small" style={{ color: '#7C3AED' }} icon={<PrinterOutlined />}
+                onClick={() => openStickers([productIdOf(record)])} />
+            </Tooltip>
+          )}
           {(record.status === 'issued' || record.status === 'with_customer') && (
             <Tooltip title="Mark Returned">
               <Button
@@ -225,6 +313,17 @@ const SampleManagement = () => {
         </Select>
         <Button onClick={() => { setSearch(''); setStatusFilter(undefined); }}>Reset</Button>
         <Button icon={<ReloadOutlined />} onClick={() => { fetchSamples(); fetchStats(); }}>Refresh</Button>
+        {canSticker && (
+          <>
+            <Button type="primary" ghost icon={<PrinterOutlined />} disabled={!selectedRowKeys.length}
+              onClick={() => openStickers(Object.values(selectedSamples).map(productIdOf))}>
+              Print Stickers{selectedRowKeys.length ? ` (${selectedRowKeys.length})` : ''}
+            </Button>
+            {selectedRowKeys.length > 0 && (
+              <Button size="small" onClick={() => { setSelectedRowKeys([]); setSelectedSamples({}); }}>Clear selection</Button>
+            )}
+          </>
+        )}
       </div>
 
       {/* Table */}
@@ -236,6 +335,18 @@ const SampleManagement = () => {
           loading={loading}
           size="small"
           scroll={{ x: 1300 }}
+          rowSelection={canSticker ? {
+            selectedRowKeys,
+            preserveSelectedRowKeys: true,
+            onChange: (keys, rows) => {
+              setSelectedRowKeys(keys);
+              setSelectedSamples(prev => {
+                const next = {};
+                for (const k of keys) next[k] = prev[k] || rows.find(r => r?._id === k);
+                return next;
+              });
+            },
+          } : undefined}
           pagination={{
             current: pagination.current,
             pageSize: pagination.pageSize,
@@ -251,7 +362,7 @@ const SampleManagement = () => {
       <Modal
         title="Issue Sample"
         open={modalOpen}
-        onCancel={() => { setModalOpen(false); form.resetFields(); }}
+        onCancel={() => { setModalOpen(false); form.resetFields(); setProductsByCompany({}); }}
         onOk={handleIssue}
         okText="Issue"
         width={860}
@@ -259,22 +370,30 @@ const SampleManagement = () => {
         destroyOnHidden
       >
         <Form form={form} layout="vertical" className="mt-4 max-h-[60vh] overflow-y-auto pr-2">
+          <Form.Item name="companies" label="Company" rules={[{ required: true, message: 'Pick at least one company' }]}>
+            <Select
+              mode="multiple" allowClear showSearch optionFilterProp="label"
+              placeholder="Pick one or more companies (BDM TILES, Parryware ...)"
+              options={companies}
+              onChange={onCompaniesChange}
+            />
+          </Form.Item>
+          <Form.Item
+            name="products"
+            label={`Products${selectedProducts.length ? ` (${selectedProducts.length} selected)` : ''}`}
+            rules={[{ required: true, message: 'Pick at least one product' }]}
+            extra="One sample is issued for each selected product."
+          >
+            <Select
+              mode="multiple" allowClear showSearch optionFilterProp="label" maxTagCount="responsive"
+              placeholder={selectedCompanies.length ? 'Search by code or name, pick as many as needed' : 'Pick a company first'}
+              disabled={!selectedCompanies.length}
+              loading={loadingCompanies.length > 0}
+              options={productOptions}
+              notFoundContent={loadingCompanies.length ? 'Loading products...' : 'No products for this company'}
+            />
+          </Form.Item>
           <Row gutter={16}>
-            <Col span={16}>
-              <Form.Item name="product" label="Product" rules={[{ required: true }]}>
-                <Select
-                  showSearch
-                  placeholder="Search product..."
-                  onSearch={v => setProductSearch(v)}
-                  filterOption={false}
-                  notFoundContent={productSearch.length < 2 ? 'Type to search' : 'No products found'}
-                >
-                  {products.map(p => (
-                    <Option key={p._id} value={p._id}>{p.name} {p.shade ? `- ${p.shade}` : ''}</Option>
-                  ))}
-                </Select>
-              </Form.Item>
-            </Col>
             <Col span={8}>
               <Form.Item name="shade" label="Shade">
                 <Input />
