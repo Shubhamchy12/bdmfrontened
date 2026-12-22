@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate, useParams, useNavigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext.jsx';
 import { Spin, Result } from 'antd';
 import ProtectedRoute from './components/layout/ProtectedRoute.jsx';
@@ -7,9 +7,11 @@ import AppLayout from './components/layout/AppLayout.jsx';
 // Pages
 import Login from './pages/auth/Login.jsx';
 import ChangePassword from './pages/auth/ChangePassword.jsx';
+import MyAccount from './pages/auth/MyAccount.jsx';
 import ForgotPassword from './pages/auth/ForgotPassword.jsx';
 import ResetPassword from './pages/auth/ResetPassword.jsx';
 import UserManagement from './pages/system/UserManagement.jsx';
+import PendingSignups from './pages/system/PendingSignups.jsx';
 import RecycleBin from './pages/system/RecycleBin.jsx';
 import CustomerMaster from './pages/masters/CustomerMaster.jsx';
 import WalletManagementPage from './pages/wallet/WalletManagementPage.jsx';
@@ -25,7 +27,7 @@ import TileRoomPage from './pages/web-management/TileRoomPage.jsx';
 import TileTypePage from './pages/web-management/TileTypePage.jsx';
 import TileSizePage from './pages/web-management/TileSizePage.jsx';
 import CategorySetup from './pages/masters/CategorySetup.jsx';
-import ProductMaster from './pages/masters/ProductMaster.jsx';
+import ProductManagementPage from './pages/masters/productManagement/ProductManagementPage.jsx';
 import PriceListPage from './pages/masters/PriceListPage.jsx';
 import DealerProductPricingPage from './pages/masters/DealerProductPricingPage.jsx';
 import DealerMaster from './pages/masters/DealerMaster.jsx';
@@ -36,6 +38,7 @@ import RoutePage from './pages/masters/RoutePage.jsx';
 import SupplierMaster from './pages/masters/SupplierMaster.jsx';
 import WarehousePage from './pages/masters/WarehousePage.jsx';
 import BranchPage from './pages/masters/BranchPage.jsx';
+import CompanyPage from './pages/masters/CompanyPage.jsx';
 import ExpenseCategoryPage from './pages/masters/ExpenseCategoryPage.jsx';
 import SalesOrderDashboard from './pages/sales/SalesOrderDashboard.jsx';
 import SalesReturnPage from './pages/sales/SalesReturnPage.jsx';
@@ -86,6 +89,7 @@ import PickingList from './pages/warehouse/PickingList.jsx';
 import SortingList from './pages/warehouse/SortingList.jsx';
 import LoadingVerification from './pages/warehouse/LoadingVerification.jsx';
 import LeadManagement from './pages/crm/LeadManagement.jsx';
+import AddLeadPage from './pages/crm/AddLeadPage.jsx';
 import SELeadApp from './pages/crm/SELeadApp.jsx';
 import Customer360 from './pages/crm/Customer360.jsx';
 import ComplaintDashboard from './pages/complaints/ComplaintDashboard.jsx';
@@ -183,6 +187,10 @@ import SEDealerInsights from './pages/se-app/SEDealerInsights.jsx';
 import SECollections from './pages/se-app/SECollections.jsx';
 import SETargetManagement from './pages/se-app/SETargetManagement.jsx';
 import SEExpenseViewer from './pages/se-app/SEExpenseViewer.jsx';
+import SEManagement from './pages/se-app/SEManagement.jsx';
+import SEExecutiveDetail from './pages/se-app/SEExecutiveDetail.jsx';
+import SELiveMap from './pages/se-app/SELiveMap.jsx';
+import FieldApp from './pages/field/FieldApp.jsx';
 
 // DE App Admin Views
 import DEAssignment from './pages/de-app/DEAssignment.jsx';
@@ -223,8 +231,19 @@ const OrderViewPage = () => {
   );
 };
 
+// Staff without the dashboard (for example a receptionist who may only add leads) land on the
+// page they can use instead of the 'Unauthorized' screen.
+const DashboardEntry = () => {
+  const { hasPermission, user } = useAuth();
+  // Sales executives get their own field dashboard instead of the admin one.
+  if (user?.role === 'sales_executive' && hasPermission('sales.executive.app')) return <Navigate to="/field" replace />;
+  if (!hasPermission('dashboard.view') && hasPermission('lead.create')) return <Navigate to="/crm/add-lead" replace />;
+  return <ProtectedRoute requiredPermission="dashboard.view"><OwnerDashboard /></ProtectedRoute>;
+};
+
 const App = () => {
   const { isAuthenticated, loading, branchEpoch, user } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -255,6 +274,15 @@ const App = () => {
     );
   }
 
+  // Sales Executive web app: its own mobile-first layout, outside the admin shell.
+  if (location.pathname === '/field' || location.pathname.startsWith('/field/')) {
+    return (
+      <Routes key={branchEpoch}>
+        <Route path="/field/*" element={<FieldApp />} />
+      </Routes>
+    );
+  }
+
   // Authenticated — show app with layout
   return (
     <AppLayout key={branchEpoch}>
@@ -267,7 +295,7 @@ const App = () => {
 
         {/* Dashboard */}
         <Route path="/dashboard"
-          element={<ProtectedRoute requiredPermission="dashboard.view"><OwnerDashboard /></ProtectedRoute>} />
+          element={<DashboardEntry />} />
 
         {/* System Management */}
         <Route
@@ -278,6 +306,8 @@ const App = () => {
             </ProtectedRoute>
           }
         />
+        <Route path="/my-account" element={<ProtectedRoute><MyAccount /></ProtectedRoute>} />
+        <Route path="/system/pending-signups" element={<ProtectedRoute requiredPermission="users.manage"><PendingSignups /></ProtectedRoute>} />
         <Route path="/system/recycle-bin" element={<ProtectedRoute requiredPermission="users.manage"><RecycleBin /></ProtectedRoute>} />
         <Route path="/notifications" element={<ProtectedRoute requiredPermission="notification.inbox"><NotificationInboxPage /></ProtectedRoute>} />
         <Route path="/system/notification-templates" element={<ProtectedRoute requiredRoles={['super_admin', 'owner']} requiredPermission="notification.manage"><NotificationTemplatePage /></ProtectedRoute>} />
@@ -305,7 +335,7 @@ const App = () => {
           path="/masters/products"
           element={
             <ProtectedRoute requiredPermission="product.master">
-              <ProductMaster />
+              <ProductManagementPage />
             </ProtectedRoute>
           }
         />
@@ -378,6 +408,14 @@ const App = () => {
           element={
             <ProtectedRoute requiredPermission="branch.master">
               <BranchPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/masters/company-master"
+          element={
+            <ProtectedRoute requiredPermission="company.master">
+              <CompanyPage />
             </ProtectedRoute>
           }
         />
@@ -658,7 +696,9 @@ const App = () => {
             permission the /targets API enforces, so an SE cannot set their own target. */}
         <Route path="/se-app/targets" element={<ProtectedRoute requiredPermission="incentive.rules.view"><SETargetManagement /></ProtectedRoute>} />
         <Route path="/se-app/expenses" element={<ProtectedRoute requiredPermission="sales.executive.app"><SEExpenseViewer /></ProtectedRoute>} />
-        <Route path="/se-app/live-tracking" element={<ProtectedRoute requiredPermission="sales.executive.app"><PlaceholderPage title="SE Live Tracking — Phase 2 (Socket.io)" /></ProtectedRoute>} />
+        <Route path="/se-app/live-tracking" element={<ProtectedRoute requiredAnyPermissions={['se.management', 'se.attendance.view', 'sales.executive.app']}><SELiveMap /></ProtectedRoute>} />
+        <Route path="/se-app/management" element={<ProtectedRoute requiredAnyPermissions={['se.management', 'se.attendance.view', 'sales.executive.app']}><SEManagement /></ProtectedRoute>} />
+        <Route path="/se-app/management/:id" element={<ProtectedRoute requiredAnyPermissions={['se.management', 'se.attendance.view', 'sales.executive.app']}><SEExecutiveDetail /></ProtectedRoute>} />
 
         {/* Delivery Executive App */}
         <Route path="/de-app/assignment" element={<ProtectedRoute requiredPermission="de.assignment.manage"><DEAssignment /></ProtectedRoute>} />
@@ -687,6 +727,7 @@ const App = () => {
 
         {/* CRM */}
         <Route path="/crm/lead-management" element={<ProtectedRoute requiredPermission="lead.view"><LeadManagement /></ProtectedRoute>} />
+      <Route path="/crm/add-lead" element={<ProtectedRoute requiredPermission="lead.create"><AddLeadPage /></ProtectedRoute>} />
         <Route path="/se-app/leads" element={<ProtectedRoute requiredPermission="lead.app"><SELeadApp /></ProtectedRoute>} />
         <Route path="/crm/followup-manager" element={<ProtectedRoute requiredPermission="lead.followup"><FollowUpManager /></ProtectedRoute>} />
         <Route path="/crm/customer-360" element={<ProtectedRoute requiredPermission="lead.view"><Customer360 /></ProtectedRoute>} />

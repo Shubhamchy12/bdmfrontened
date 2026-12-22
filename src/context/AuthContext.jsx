@@ -5,6 +5,12 @@ import { stopRealtime } from '../lib/realtime.js';
 
 const AuthContext = createContext();
 const ACTIVE_BRANCH_KEY = 'bdmtiles_active_branch';
+const ACTIVE_COMPANY_KEY = 'bdmtiles_active_company';
+// Branches picked for viewing: 'all', or comma-separated ids. With several ids the
+// first is the working branch; with 'all' the header branch picker's working
+// branch (ACTIVE_BRANCH_KEY) is used for saving. config/api.js reads this key.
+// No stored value means a fresh sign-in, which starts on All branches.
+const VIEW_BRANCHES_KEY = 'bdmtiles_view_branches';
 
 const branchId = (branch) => String(branch?._id || branch || '');
 const LEGACY_PERMISSION_ALIASES = {
@@ -25,6 +31,11 @@ export const AuthProvider = ({ children }) => {
   const [token, setToken] = useState(localStorage.getItem('bdmtiles_token'));
   const [activeBranch, setActiveBranchState] = useState(null);
   const [branchEpoch, setBranchEpoch] = useState(0);
+  // Companies are a header-level filter above branch. Several can be chosen; an
+  // empty list means all companies. Stored comma-separated.
+  const [activeCompanyId, setActiveCompanyIdState] = useState(() => localStorage.getItem(ACTIVE_COMPANY_KEY) || '');
+  const activeCompanyIds = activeCompanyId ? activeCompanyId.split(',').filter(Boolean) : [];
+  const [viewBranchIds, setViewBranchIdsState] = useState(() => (localStorage.getItem(VIEW_BRANCHES_KEY) || '').split(',').filter(Boolean));
 
   const applyUser = useCallback((nextUser) => {
     const branches = (nextUser?.assignedBranches || []).filter((branch) => branch?.status !== 'inactive');
@@ -37,6 +48,19 @@ export const AuthProvider = ({ children }) => {
 
     setUser(nextUser);
     setActiveBranchState(selected);
+    const validIds = new Set(branches.map(branchId));
+    const savedRaw = localStorage.getItem(VIEW_BRANCHES_KEY);
+    let view = [];
+    if ((savedRaw === null || savedRaw === 'all') && branches.length > 1) {
+      view = ['all'];
+    } else {
+      const savedView = String(savedRaw || '').split(',').filter((id) => validIds.has(id));
+      if (selected && savedView.length > 1 && savedView[0] === branchId(selected)) view = savedView;
+    }
+    setViewBranchIdsState(view);
+    if (view.length) localStorage.setItem(VIEW_BRANCHES_KEY, view.join(','));
+    else if (selected) localStorage.setItem(VIEW_BRANCHES_KEY, branchId(selected));
+    else localStorage.removeItem(VIEW_BRANCHES_KEY);
     if (selected) localStorage.setItem(ACTIVE_BRANCH_KEY, branchId(selected));
     else localStorage.removeItem(ACTIVE_BRANCH_KEY);
     if (nextUser) localStorage.setItem('bdmtiles_user', JSON.stringify(nextUser));
@@ -60,6 +84,10 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem('bdmtiles_token');
     localStorage.removeItem('bdmtiles_user');
     localStorage.removeItem(ACTIVE_BRANCH_KEY);
+    localStorage.removeItem(ACTIVE_COMPANY_KEY);
+    setActiveCompanyIdState('');
+    localStorage.removeItem(VIEW_BRANCHES_KEY);
+    setViewBranchIdsState([]);
   }, []);
 
   const refreshUser = useCallback(async () => {
@@ -116,7 +144,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = async () => {
-    try { await api.post('/auth/logout', null, { skipAuthRefresh: true }); }
+    try { await api.post('/auth/logout', {}, { skipAuthRefresh: true }); }
     catch { /* Local logout remains authoritative. */ }
     finally { clearAuth(); }
   };
@@ -169,10 +197,74 @@ export const AuthProvider = ({ children }) => {
     const selected = (user?.assignedBranches || []).find((branch) => branchId(branch) === String(nextBranchId));
     if (!selected || selected.status === 'inactive') return false;
     localStorage.setItem(ACTIVE_BRANCH_KEY, branchId(selected));
+    localStorage.setItem(VIEW_BRANCHES_KEY, branchId(selected));
+    setViewBranchIdsState([]);
     setActiveBranchState(selected);
     setBranchEpoch((epoch) => epoch + 1);
     window.dispatchEvent(new CustomEvent('bdmtiles:branch-changed', { detail: selected }));
     return true;
+  };
+
+  // Pick one or more branches to view. One id behaves exactly like the single
+  // branch picker. With several, lists and reports show all of them together and
+  // the first id stays the working branch that new records are saved to.
+  const setViewBranches = (nextIds) => {
+    if ((nextIds || []).includes('all')) {
+      localStorage.setItem(VIEW_BRANCHES_KEY, 'all');
+      setViewBranchIdsState(['all']);
+      setBranchEpoch((epoch) => epoch + 1);
+      window.dispatchEvent(new CustomEvent('bdmtiles:branch-changed', { detail: activeBranch }));
+      return true;
+    }
+    const valid = new Set((user?.assignedBranches || [])
+      .filter((branch) => branch.status !== 'inactive').map(branchId));
+    const ids = [...new Set((nextIds || []).map(String))].filter((id) => valid.has(id));
+    if (!ids.length) return false;
+    if (ids.length === 1) return setActiveBranch(ids[0]);
+    const working = (user?.assignedBranches || []).find((branch) => branchId(branch) === ids[0]);
+    localStorage.setItem(ACTIVE_BRANCH_KEY, ids[0]);
+    localStorage.setItem(VIEW_BRANCHES_KEY, ids.join(','));
+    setActiveBranchState(working);
+    setViewBranchIdsState(ids);
+    setBranchEpoch((epoch) => epoch + 1);
+    window.dispatchEvent(new CustomEvent('bdmtiles:branch-changed', { detail: working }));
+    return true;
+  };
+
+  // Branches linked to a company. A branch with no company data is kept visible
+  // so an unconfigured branch is never hidden from its users.
+  const branchesForCompany = (companyIdOrIds) => (user?.assignedBranches || []).filter((branch) => {
+    const wanted = (Array.isArray(companyIdOrIds) ? companyIdOrIds : String(companyIdOrIds || '').split(','))
+      .map(String).filter(Boolean);
+    if (!wanted.length) return true;
+    if (!Array.isArray(branch.companies)) return true;
+    return branch.companies.map(String).some((id) => wanted.includes(id));
+  });
+
+  const setActiveCompany = (nextCompanyIds) => {
+    const list = Array.isArray(nextCompanyIds) ? nextCompanyIds : String(nextCompanyIds || '').split(',');
+    const id = [...new Set(list.map(String).filter(Boolean))].join(',');
+    if (id) localStorage.setItem(ACTIVE_COMPANY_KEY, id);
+    else localStorage.removeItem(ACTIVE_COMPANY_KEY);
+    setActiveCompanyIdState(id);
+    // Keep the viewed branches inside the chosen companies.
+    const options = branchesForCompany(id);
+    const optionIds = new Set(options.map(branchId));
+    // All branches: the server narrows to the chosen companies; just reload data.
+    if (viewBranchIds[0] === 'all') {
+      if (options.length && !optionIds.has(branchId(activeBranch))) {
+        const first = options[0];
+        localStorage.setItem(ACTIVE_BRANCH_KEY, branchId(first));
+        setActiveBranchState(first);
+      }
+      setBranchEpoch((epoch) => epoch + 1);
+      return;
+    }
+    const current = viewBranchIds.length ? viewBranchIds : [branchId(activeBranch)];
+    const kept = current.filter((branch) => optionIds.has(branch));
+    if (options.length && kept.length !== current.length) {
+      setViewBranches(kept.length ? kept : [branchId(options[0])]);
+    }
   };
 
   const hasPermission = (permission) => {
@@ -207,6 +299,14 @@ export const AuthProvider = ({ children }) => {
       activeBranch,
       activeBranchId: branchId(activeBranch),
       setActiveBranch,
+      viewBranchIds: viewBranchIds[0] === 'all' ? [] : (viewBranchIds.length ? viewBranchIds : (activeBranch ? [branchId(activeBranch)] : [])),
+      isAllBranches: viewBranchIds[0] === 'all',
+      isMultiBranch: viewBranchIds[0] === 'all' || viewBranchIds.length > 1,
+      setViewBranches,
+      activeCompanyId,
+      activeCompanyIds,
+      setActiveCompany,
+      branchesForCompany,
       branchEpoch,
       isAuthenticated: !!user,
       isSuperAdmin: user?.role === 'super_admin',

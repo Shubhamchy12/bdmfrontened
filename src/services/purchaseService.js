@@ -69,6 +69,7 @@ const purchaseService = {
     { headers: { 'Idempotency-Key': idempotencyKey } }
   ),
   verifySupplierInvoice: (id) => api.patch(`/supplier-invoices/${id}/verify`),
+  cancelSupplierInvoice: (id, data) => api.patch(`/supplier-invoices/${id}/cancel`, data),
   getSupplierInvoiceStats: () => api.get('/supplier-invoices/stats'),
   getAvailableSupplierInvoiceGRNs: (supplier) => api.get('/supplier-invoices/available-grns', { params: { supplier } }),
 

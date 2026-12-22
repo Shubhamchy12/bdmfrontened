@@ -72,12 +72,19 @@ const Sidebar = ({ onClose }) => {
       })
       .filter((item) => {
         if (item.roles?.length && !item.roles.includes(user.role)) return false;
+    if (item.excludeRoles?.length && item.excludeRoles.includes(user.role)) return false;
+        if (item.hideWithPermission && hasPermission(item.hideWithPermission)) return false;
         if (item.hasSubmenu) return item.items.length > 0;
         if (item.permission) return hasPermission(item.permission);
         if (item.permissions) return item.permissions.some((permission) => hasPermission(permission));
         if (item.modulePermissions) return hasModuleAccess(item.modulePermissions);
         return true;
-      });
+      })
+      // A module the user can open only one page of shows that page directly,
+      // without the module heading (e.g. a receptionist sees just "Add Lead").
+      .map((item) => (item.hasSubmenu && item.items.length === 1 && !item.items[0].hasSubmenu
+        ? item.items[0]
+        : item));
   };
 
   // Build submenu trees from authorized leaves first. A parent remains visible whenever

@@ -17,8 +17,15 @@ const userService = {
 
   // Role & permission insight (read-only analysis over the permission model)
   getRoleCatalogue: () => api.get('/users/roles'),
+  // Add a new role / position. The server checks hierarchy and permission limits.
+  createRole: (data) => api.post('/users/roles', data),
   getPermissionHolders: (permissionId) => api.get(`/users/permission-holders/${encodeURIComponent(permissionId)}`),
   getPermissionDrift: () => api.get('/users/permission-drift'),
+  // Self-registered accounts waiting for approval
+  deleteUserPermanently: (id, data) => api.delete(`/users/${id}/permanent`, { data }),
+  getPendingSignups: () => api.get('/users/pending-signups'),
+  approveSignup: (id, data) => api.post(`/users/${id}/approve`, data),
+  rejectSignup: (id) => api.post(`/users/${id}/reject`),
 };
 
 export default userService;

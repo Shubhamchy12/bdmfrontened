@@ -2,6 +2,7 @@ import api from '../config/api.js';
 
 const reportService = {
   getDashboard: (params = {}) => api.get('/reports/dashboard', { params }),
+  getCompanyComparison: (params = {}) => api.get('/reports/dashboard/companies', { params }),
   getSalesReport: (params) => api.get('/reports/sales', { params }),
   getPurchaseReport: (params) => api.get('/reports/purchase', { params }),
   getInventoryReport: (params) => api.get('/reports/inventory', { params }),

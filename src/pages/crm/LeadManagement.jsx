@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   Table, Button, Input, Select, Tag, Space, message, Modal, Form, InputNumber, DatePicker,
   Row, Col, Card, Statistic, Tooltip, Badge, Divider, Timeline, Checkbox
@@ -6,7 +6,7 @@ import {
 import {
   PlusOutlined, SearchOutlined, EyeOutlined, ReloadOutlined, TeamOutlined,
   PhoneOutlined, UserAddOutlined, CheckCircleOutlined, CloseCircleOutlined,
-  ClockCircleOutlined, FireOutlined
+  ClockCircleOutlined, FireOutlined, FileTextOutlined
 } from '@ant-design/icons';
 import { HiOutlineUser, HiOutlinePhone, HiOutlineMail, HiOutlineLocationMarker, HiOutlineOfficeBuilding, HiOutlineClock, HiOutlineCalendar, HiOutlineCurrencyRupee, HiOutlineTag, HiOutlineClipboardList } from 'react-icons/hi';
 import { BsPersonCheck, BsPersonX, BsLightning, BsChatDots } from 'react-icons/bs';
@@ -18,6 +18,19 @@ import ModuleRecycleBin from '../../components/ModuleRecycleBin.jsx';
 import { useConfirm } from '../../components/ConfirmModal.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { subscribeToLeadEvents } from '../../services/leadEventStream.js';
+import salesService from '../../services/salesService.js';
+import AuthoritativeQuotationModal from '../sales/AuthoritativeQuotationModal.jsx';
+import { ViewQuotationModal } from '../sales/QuotationManager.jsx';
+
+// Customer details from a lead, in the shape the quotation form expects.
+const leadToQuotationPrefill = (lead) => ({
+  leadId: lead._id,
+  leadNumber: lead.leadNumber,
+  name: lead.businessName ? `${lead.name} (${lead.businessName})` : lead.name,
+  phone: lead.phone || '',
+  email: lead.email || '',
+  address: [lead.address, lead.city, lead.pinCode].filter(Boolean).join(', '),
+});
 
 // Customer types — how the lead came to us
 const CUSTOMER_TYPES = [
@@ -45,8 +58,16 @@ const ASSIGNMENT_COLORS = { unassigned: 'red', pending: 'orange', accepted: 'gre
 
 const LeadManagement = () => {
   const { confirm, alertModal } = useConfirm();
-  const { hasPermission, activeBranchId } = useAuth();
+  const { hasPermission, activeBranchId, user } = useAuth();
   const canCreate = hasPermission('lead.create');
+  const canQuote = hasPermission('quotation.management');
+  // A sales executive quotes only their own leads (the server enforces the same rule).
+  const canQuoteLead = (lead) => canQuote && !!lead?.assignedTo && !['won', 'lost'].includes(lead.status)
+    && (user?.role !== 'sales_executive' || String(lead.assignedTo?._id || lead.assignedTo) === String(user?._id));
+  const [quoteLead, setQuoteLead] = useState(null); // lead the quotation form is open for
+  const [viewQuotationId, setViewQuotationId] = useState(null);
+  // Built once per lead so the quotation form is not reset on every re-render.
+  const quotePrefill = useMemo(() => (quoteLead ? leadToQuotationPrefill(quoteLead) : null), [quoteLead]);
   const canAssign = hasPermission('lead.assign');
   const canDelete = hasPermission('lead.delete');
 
@@ -200,13 +221,16 @@ const LeadManagement = () => {
     )},
     { title: 'Value', dataIndex: 'estimatedValue', width: 80, render: v => v ? <span className="text-xs font-medium">₹{v.toLocaleString()}</span> : '—' },
     { title: 'Created', dataIndex: 'createdAt', width: 85, render: v => <span className="text-[10px]">{dayjs(v).format('DD/MM/YY')}</span> },
-    { title: 'Actions', width: 150, fixed: 'right', render: (_, r) => (
-      <Space size="small">
+    { title: 'Actions', width: 230, fixed: 'right', render: (_, r) => (
+      <Space size="small" wrap>
         <Tooltip title="View"><Button type="text" size="small" icon={<EyeOutlined />} className="text-blue-500" onClick={() => loadLeadDetail(r._id)} /></Tooltip>
         {canAssign && !['won', 'lost'].includes(r.status) && (
           <Tooltip title={r.assignedTo ? 'Reassign lead' : 'Assign to SE'}><Button type="text" size="small" icon={<UserAddOutlined />} className="text-orange-500" onClick={() => { setAssignModal(r); setSelectedSE(''); setOverrideAvailability(false); setOverrideReason(''); }} /></Tooltip>
         )}
         {canDelete && <Tooltip title="Delete"><Button type="text" size="small" danger icon={<CloseCircleOutlined />} onClick={() => handleDelete(r._id)} /></Tooltip>}
+        {canQuoteLead(r) && (r.quotation
+          ? <Button size="small" icon={<FileTextOutlined />} onClick={() => setViewQuotationId(r.quotation?._id || r.quotation)}>{r.quotationNumber || 'Quotation'}</Button>
+          : <Button size="small" type="primary" icon={<FileTextOutlined />} onClick={() => setQuoteLead(r)}>Create Quotation</Button>)}
       </Space>
     )},
   ];
@@ -219,8 +243,16 @@ const LeadManagement = () => {
   }, []);
 
   useEffect(() => {
-    const leadId = new URLSearchParams(window.location.search).get('lead');
-    if (leadId) loadLeadDetail(leadId);
+    const params = new URLSearchParams(window.location.search);
+    const leadId = params.get('lead');
+    if (!leadId) return;
+    // ?quote=1 (from the new-lead popup) opens the quotation form straight away.
+    if (params.get('quote') === '1') {
+      crmService.getLead(leadId).then((res) => { if (res.success && res.data) setQuoteLead(res.data); }).catch((err) => message.error(err.message));
+      window.history.replaceState(null, '', `${window.location.pathname}?lead=${leadId}`);
+      return;
+    }
+    loadLeadDetail(leadId);
   }, [activeBranchId, loadLeadDetail]);
 
   const selectedExecutive = salesExecutives.find(se => se._id === selectedSE);
@@ -329,10 +361,37 @@ const LeadManagement = () => {
               <Input.TextArea value={overrideReason} onChange={event => setOverrideReason(event.target.value)}
                 placeholder="Override reason is required" rows={2} />
             )}
-            {selectedSE && <div className="text-xs text-blue-600 bg-blue-50 p-2 rounded">The executive must accept before the configured deadline.</div>}
+            {selectedSE && <div className="text-xs text-blue-600 bg-blue-50 p-2 rounded">The lead is assigned straight away. The executive gets a popup with an alarm.</div>}
           </div>
         )}
       </Modal>
+
+      {/* Quotation for a lead: create it here, then review, edit and send it. */}
+      {quoteLead && (
+        <AuthoritativeQuotationModal
+          open
+          leadPrefill={quotePrefill}
+          allowRateOverride={false}
+          onClose={() => setQuoteLead(null)}
+          onSuccess={(created) => { fetchLeads(); if (created?._id) setViewQuotationId(created._id); }}
+        />
+      )}
+      {viewQuotationId && (
+        <ViewQuotationModal
+          quotationId={viewQuotationId}
+          onClose={() => { setViewQuotationId(null); fetchLeads(); }}
+          onQuotationUpdated={() => fetchLeads()}
+          onConvert={() => { window.location.href = `/sales-purchase/quotation-manager?quotation=${viewQuotationId}`; }}
+          onStatusChange={async (id, status) => {
+            try {
+              const res = await salesService.updateQuotationStatus(id, { status });
+              message.success(res.message || `Quotation marked as ${status}`);
+            } catch (err) { message.error(err.message); }
+            setViewQuotationId(null);
+            fetchLeads();
+          }}
+        />
+      )}
 
       {/* ═══════════════════════════════ CREATE LEAD MODAL ═══════════════════════════════ */}
       <CreateLeadModal open={showCreate} onClose={() => setShowCreate(false)}
@@ -344,7 +403,12 @@ const LeadManagement = () => {
           footer={
             <div className="flex justify-between items-center">
               <div className="text-xs text-gray-400">Created {dayjs(viewLead.createdAt).format('DD MMM YYYY, hh:mm A')} by {viewLead.createdByName || '—'}</div>
-              <Button onClick={() => setViewLead(null)}>Close</Button>
+              <Space>
+                {canQuoteLead(viewLead) && (viewLead.quotation
+                  ? <Button icon={<FileTextOutlined />} onClick={() => setViewQuotationId(viewLead.quotation?._id || viewLead.quotation)}>Open {viewLead.quotationNumber || 'quotation'}</Button>
+                  : <Button type="primary" icon={<FileTextOutlined />} onClick={() => { setQuoteLead(viewLead); setViewLead(null); }}>Create Quotation</Button>)}
+                <Button onClick={() => setViewLead(null)}>Close</Button>
+              </Space>
             </div>
           }>
           <div className="space-y-5">
@@ -506,14 +570,23 @@ const LeadManagement = () => {
 // ═══════════════════════════════════════════════
 // CREATE LEAD MODAL
 // ═══════════════════════════════════════════════
-const CreateLeadModal = ({ open, onClose, onSuccess }) => {
+export const CreateLeadModal = ({ open, onClose, onSuccess }) => {
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
+  // Optional: hand the lead straight to a sales executive (needs the Assign Leads permission).
+  const { hasPermission } = useAuth();
+  const canAssignOnCreate = hasPermission('lead.assign');
+  const [executives, setExecutives] = useState([]);
+  useEffect(() => {
+    if (!open || !canAssignOnCreate) return;
+    crmService.getSEStatus().then((res) => setExecutives(res?.data || [])).catch(() => setExecutives([]));
+  }, [open, canAssignOnCreate]);
 
   const handleSubmit = async () => {
     try {
       const values = await form.validateFields();
       if (values.nextFollowupDate) values.nextFollowupDate = values.nextFollowupDate.format('YYYY-MM-DD');
+      if (values.assignedTo) values.assignOnCreate = true; else delete values.assignedTo;
       setLoading(true);
       const res = await crmService.createLead(values);
       if (res.success) {
@@ -533,7 +606,7 @@ const CreateLeadModal = ({ open, onClose, onSuccess }) => {
       <Form form={form} layout="vertical" className="mt-4">
         <Row gutter={16}>
           <Col span={8}><Form.Item name="name" label="Customer Name" rules={[{ required: true }]}><Input placeholder="Full name" /></Form.Item></Col>
-          <Col span={8}><Form.Item name="phone" label="Phone" rules={[{ required: true }]}><Input placeholder="Mobile number" /></Form.Item></Col>
+          <Col span={8}><Form.Item name="phone" label="Phone" normalize={(v) => String(v || '').replace(/\D/g, '').slice(0, 10)} rules={[{ required: true, message: 'Enter the mobile number' }, { pattern: /^\d{10}$/, message: 'Enter a 10-digit mobile number' }]}><Input placeholder="10-digit mobile number" inputMode="numeric" maxLength={10} /></Form.Item></Col>
           <Col span={8}><Form.Item name="customerType" label="Legacy Source Category" rules={[{ required: true }]}>
             <Select placeholder="Select category..." options={CUSTOMER_TYPES} />
           </Form.Item></Col>
@@ -563,6 +636,20 @@ const CreateLeadModal = ({ open, onClose, onSuccess }) => {
           <Col span={12}><Form.Item name="referredBy" label="Referred By"><Input placeholder="Referral name (if any)" /></Form.Item></Col>
           <Col span={12}><Form.Item name="nextFollowupDate" label="Next Follow-up"><DatePicker className="w-full" format="DD/MM/YYYY" /></Form.Item></Col>
         </Row>
+        {canAssignOnCreate && (
+          <Form.Item name="assignedTo" label="Assign to Sales Executive" extra="The executive gets a popup with an alarm and must accept the lead.">
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="Leave empty to assign later"
+              options={executives.map((se) => ({
+                value: se._id,
+                label: `${se.name} · ${se.availability}${se.isBusy ? ' (busy)' : ''} · ${se.activeLeads} active`,
+              }))}
+            />
+          </Form.Item>
+        )}
         <Form.Item name="remarks" label="Remarks / Interest"><Input.TextArea rows={2} placeholder="What are they looking for? Any specific products/brands?" /></Form.Item>
 
         <div className="flex justify-end gap-2 pt-3 border-t">

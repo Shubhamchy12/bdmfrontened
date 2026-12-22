@@ -82,6 +82,13 @@ const menuConfig = {
         permission: 'users.manage',
       },
       {
+        id: 'pending-signups',
+        title: 'Pending Sign-ups',
+        icon: Users,
+        path: '/system/pending-signups',
+        permission: 'users.manage',
+      },
+      {
         id: 'roles-permissions',
         title: 'Roles & Permissions',
         icon: ShieldCheck,
@@ -306,6 +313,13 @@ const menuConfig = {
         icon: MapPin,
         path: '/masters/routes',
         permission: 'route.master',
+      },
+      {
+        id: 'company-master',
+        title: 'Company Master',
+        icon: Briefcase,
+        path: '/masters/company-master',
+        permission: 'company.master',
       },
       {
         id: 'branch-master',
@@ -633,8 +647,17 @@ const menuConfig = {
     title: 'CRM',
     icon: Users2,
     hasSubmenu: true,
-    modulePermissions: ['lead.view', 'lead.followup', 'lead.app'],
+    modulePermissions: ['lead.view', 'lead.followup', 'lead.app', 'lead.create'],
     items: [
+      {
+        id: 'add-lead',
+        title: 'Add Lead',
+        icon: Target,
+        path: '/crm/add-lead',
+        permission: 'lead.create',
+        // People with Lead Management add leads there; this is for add-only staff.
+        hideWithPermission: 'lead.view',
+      },
       {
         id: 'my-leads',
         title: 'My Leads',
@@ -1259,8 +1282,25 @@ const menuConfig = {
     title: 'Sales Executive App',
     icon: Users2,
     hasSubmenu: true,
-    modulePermissions: ['sales.executive.app', 'se.attendance.view', 'dealer.assignment.manage'],
+    modulePermissions: ['sales.executive.app', 'se.attendance.view', 'dealer.assignment.manage', 'se.management'],
     items: [
+      {
+        // The executive's own mobile-first web app.
+        id: 'se-field-app',
+        title: 'My Field App',
+        icon: MapPin,
+        path: '/field',
+        permission: 'sales.executive.app',
+        roles: ['sales_executive'],
+      },
+      {
+        id: 'se-management',
+        title: 'Sales Executive Management',
+        icon: Users2,
+        path: '/se-app/management',
+        permissions: ['se.management', 'se.attendance.view', 'sales.executive.app'],
+        excludeRoles: ['sales_executive'],
+      },
       {
         id: 'se-attendance',
         title: 'Attendance',
@@ -1324,7 +1364,8 @@ const menuConfig = {
         title: 'Live Tracking',
         icon: MapPin,
         path: '/se-app/live-tracking',
-        permission: 'sales.executive.app',
+        permissions: ['se.management', 'se.attendance.view', 'sales.executive.app'],
+        excludeRoles: ['sales_executive'],
       },
     ],
   },

@@ -1,13 +1,15 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Table, Button, Input, Select, Tag, Space, Form, InputNumber, Switch, message, Popconfirm, Tooltip, Row, Col, Divider, Card, Statistic, Modal } from 'antd';
-import { FileExcelOutlined, FilePdfOutlined } from '@ant-design/icons';
+import { FileExcelOutlined, FilePdfOutlined, PictureOutlined } from '@ant-design/icons';
 import ProductImportModal from '../../components/ProductImportModal.jsx';
+import CatalogueImageMatchModal from '../../components/CatalogueImageMatchModal.jsx';
 import { PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined, EyeOutlined, ReloadOutlined, ShopOutlined } from '@ant-design/icons';
 import productService from '../../services/productService.js';
 import ModuleRecycleBin from '../../components/ModuleRecycleBin.jsx';
 import getImageUrl from '../../utils/imageUrl.js';
 import { useConfirm } from '../../components/ConfirmModal.jsx';
 import { ProductImage } from '../../components/ImageLightbox.jsx';
+import ProductSheet from '../../components/ProductSheet.jsx';
 
 const TILE_SIZES = [
   // Mosaic / small
@@ -59,6 +61,7 @@ const TILE_TYPES = ['Ceramic','Vitrified','GVT','PGVT','Double Charge','Full Bod
 const APPLICATION_AREAS = ['Floor','Wall','Bathroom','Kitchen','Parking','Elevation','Outdoor','Swimming Pool','Commercial','Industrial'];
 const ANTI_SKID = ['','R9','R10','R11','R12','R13'];
 const ORIGINS = ['India','Spain','Italy','China','Vietnam','Indonesia','Turkey'];
+const SHEET_LISTS = { tileSizes: TILE_SIZES, finishes: FINISHES, units: UNITS, gstRates: GST_RATES, tileTypes: TILE_TYPES, applicationAreas: APPLICATION_AREAS, antiSkid: ANTI_SKID, origins: ORIGINS };
 
 const ProductMaster = () => {
   const { confirm, alertModal } = useConfirm();
@@ -69,9 +72,11 @@ const ProductMaster = () => {
   const [filters, setFilters] = useState({ brand: undefined, category: undefined, subcategory: undefined, status: undefined, tileSize: undefined, finish: undefined, tileType: undefined, applicationArea: undefined });
   const [filterOptions, setFilterOptions] = useState({ brands: [], categories: [], subcategories: [] });
   const [stats, setStats] = useState({ total: 0, active: 0, inactive: 0, draft: 0 });
+  const [sort, setSort] = useState({ sortBy: 'createdAt', order: 'desc' });
 
   // Drawer
   const [importMode, setImportMode] = useState(null); // 'excel' | 'pdf' | null
+  const [catalogueOpen, setCatalogueOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [form] = Form.useForm();
@@ -91,7 +96,7 @@ const ProductMaster = () => {
     setLoading(true);
     try {
       const params = {
-        page: pagination.current, limit: pagination.pageSize, search,
+        page: pagination.current, limit: pagination.pageSize, search, sortBy: sort.sortBy, order: sort.order,
         ...Object.fromEntries(Object.entries(filters).filter(([_, v]) => v)),
       };
       const res = await productService.getProducts(params);
@@ -104,7 +109,7 @@ const ProductMaster = () => {
     } finally {
       setLoading(false);
     }
-  }, [pagination.current, pagination.pageSize, search, filters]);
+  }, [pagination.current, pagination.pageSize, search, filters, sort]);
 
   useEffect(() => { fetchProducts(); }, [fetchProducts]);
 
@@ -269,11 +274,54 @@ const ProductMaster = () => {
     }
   };
 
+  // ---- Excel-style sheet handlers ----
+  const refreshStats = () => productService.getStats().then(r => { if (r.success) setStats(r.data); }).catch(() => {});
+
+  // Saves one edited cell (or a few linked cells) and merges the saved product back into the grid.
+  const handleSheetUpdate = async (row, patch) => {
+    const res = await productService.updateProduct(row._id, patch);
+    if (!res.success) throw new Error(res.message || 'Update failed');
+    const { imageEmbedding, ...saved } = res.data;
+    setProducts(list => list.map(p => (p._id === row._id ? { ...p, ...saved } : p)));
+    if ('status' in patch) refreshStats();
+  };
+
+  const handleSheetCreate = async (data) => {
+    const res = await productService.createProduct(data);
+    if (!res.success) throw new Error(res.message || 'Create failed');
+    message.success('Product added');
+    await fetchProducts();
+    refreshStats();
+  };
+
+  // Copies a row into a new product. The code is left empty so a new one is generated.
+  const handleDuplicate = async (row) => {
+    const data = {
+      itemName: `${row.itemName} (copy)`, brand: row.brand?._id || row.brand || undefined,
+      category: row.category?._id || row.category, subcategory: row.subcategory?._id || row.subcategory || undefined,
+    };
+    ['aliasName','description','hsnCode','gst','tileSize','thickness','finish','surface','colour','design','grade','collection','tileType','applicationArea','antiSkidRating','waterAbsorption','breakingStrength','countryOfOrigin','manufacturer','unit','piecesPerBox','sqftPerBox','weightPerBox','basicPrice','excessPrice','purchaseRate','landingCost','mrp','retailRate','dealerRate','wholesaleRate','distributorRate','projectRate','builderRate','minimumSellingRate','minStockLevel','reorderLevel','status','salesType','productType','isNewArrival','isFeatured','onlineVisible','dealerVisible']
+      .forEach(k => { if (row[k] !== undefined && row[k] !== null && row[k] !== '') data[k] = row[k]; });
+    try { await handleSheetCreate(data); } catch (err) { message.error(err.message || 'Could not duplicate'); }
+  };
+
+  // Keeps Sqft/Box in step when size or pieces per box is edited in the grid.
+  const sheetDerive = (row, key, value) => {
+    if (key === 'tileSize') { const v = calcSqftPerBox(value, row.piecesPerBox); return v !== null ? { sqftPerBox: v } : {}; }
+    if (key === 'piecesPerBox') { const v = calcSqftPerBox(row.tileSize, value); return v !== null ? { sqftPerBox: v } : {}; }
+    return {};
+  };
+
   // Get filtered categories/subcategories based on selection (cascading)
   const getFilteredCategories = (brandId) => {
     const bid = brandId || form.getFieldValue('brand');
     if (!bid) return filterOptions.categories;
-    return filterOptions.categories.filter(c => String(c.brand) === String(bid) || String(c.brand?._id) === String(bid));
+    // Brand is a filter, not a parent. A category linked to no brand applies to every brand.
+    return filterOptions.categories.filter((c) => {
+      const linked = (c.brands || []).map((b) => String(b?._id || b));
+      if (c.brand && !linked.length) linked.push(String(c.brand?._id || c.brand));
+      return !linked.length || linked.includes(String(bid));
+    });
   };
 
   const getFilteredSubcategories = (categoryId) => {
@@ -305,7 +353,8 @@ const ProductMaster = () => {
     const cat = filterOptions.categories.find(c => c._id === categoryId);
     if (cat) {
       // Auto-fill brand from category's parent
-      form.setFieldsValue({ brand: cat.brand, subcategory: undefined });
+      // Keep a brand the user already chose; only fill it when empty.
+      form.setFieldsValue({ brand: form.getFieldValue('brand') || cat.brand || undefined, subcategory: undefined });
     } else {
       form.setFieldsValue({ subcategory: undefined });
     }
@@ -393,10 +442,14 @@ const ProductMaster = () => {
           <Button icon={<FilePdfOutlined />} onClick={() => setImportMode('pdf')} size="large">
             Add Product via PDF
           </Button>
+          <Button icon={<PictureOutlined />} onClick={() => setCatalogueOpen(true)} size="large">
+            Match Images from Catalogue PDF
+          </Button>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => openDrawer()} size="large">
             Add New Product
           </Button>
         </Space>
+        <CatalogueImageMatchModal open={catalogueOpen} onClose={() => setCatalogueOpen(false)} onApplied={fetchProducts} />
         <ProductImportModal
           open={!!importMode}
           mode={importMode}
@@ -459,14 +512,17 @@ const ProductMaster = () => {
         </div>
       </div>
 
-      {/* Table */}
-      <div className="bg-white rounded-lg border border-gray-200">
-        <Table columns={columns} dataSource={products} rowKey="_id" loading={loading} size="middle" scroll={{ x: 1100 }}
-          pagination={{ ...pagination, showSizeChanger: true, pageSizeOptions: ['10','20','50','100'],
-            showTotal: (t, r) => `${r[0]}-${r[1]} of ${t} products` }}
-          onChange={(pag) => setPagination(prev => ({...prev, current: pag.current, pageSize: pag.pageSize}))} />
-      </div>
-
+      {/* Excel-style sheet */}
+      <ProductSheet
+        products={products} loading={loading} filterOptions={filterOptions} lists={SHEET_LISTS}
+        pagination={pagination}
+        onPageChange={(current, pageSize) => setPagination(prev => ({ ...prev, current, pageSize }))}
+        sort={sort}
+        onSortChange={(s) => { setSort(s); setPagination(prev => ({ ...prev, current: 1 })); }}
+        onUpdate={handleSheetUpdate} onCreate={handleSheetCreate} onDelete={handleDelete}
+        onView={handleViewProduct} onEditForm={openDrawer} onDuplicate={handleDuplicate}
+        derive={sheetDerive}
+      />
       {/* View Product Modal */}
       <ViewProductModal product={viewProduct} onClose={() => setViewProduct(null)} />
 

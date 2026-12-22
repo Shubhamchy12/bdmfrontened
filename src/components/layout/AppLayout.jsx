@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Sidebar from './Sidebar.jsx';
 import Header from './Header.jsx';
+import LeadAlertPopup from '../crm/LeadAlertPopup.jsx';
 
 const AppLayout = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -39,6 +40,8 @@ const AppLayout = ({ children }) => {
         <main className="flex-1 overflow-y-auto bg-gray-100 p-4 lg:p-6">
           {children}
         </main>
+        {/* New-lead popup + alarm for sales executives, on every page */}
+        <LeadAlertPopup />
       </div>
     </div>
   );

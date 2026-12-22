@@ -6,10 +6,16 @@ import dayjs from 'dayjs';
 
 const { Title, Text } = Typography;
 
-const statusColor = { planned: 'gold', in_transit: 'blue', completed: 'green', cancelled: 'red' };
+const statusColor = {
+  assigned: 'gold', in_transit: 'blue', reached: 'cyan', delivered: 'green',
+  partially_delivered: 'orange', failed: 'red', rescheduled: 'purple',
+};
+const OPEN_STATUSES = ['assigned', 'in_transit', 'reached', 'rescheduled'];
+const DONE_STATUSES = ['delivered', 'partially_delivered'];
+const label = (s) => (s ? s.replace(/_/g, ' ').toUpperCase() : '—');
 
 export default function DEMyDeliveries() {
-  const [dispatches, setDispatches] = useState([]);
+  const [deliveries, setDeliveries] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState(null);
@@ -19,15 +25,15 @@ export default function DEMyDeliveries() {
   const load = async () => {
     setLoading(true);
     try {
-      // Fetch all dispatches — in a full DE app this would filter by logged-in driver
-      const res = await api.get('/dispatch', { params: { limit: 200 } });
+      // The server limits this list to the signed-in delivery executive's own deliveries.
+      const res = await api.get('/deliveries', { params: { limit: 100 } });
       const all = res?.data || [];
-      setDispatches(all);
+      setDeliveries(all);
       setStats({
         total: all.length,
-        inTransit: all.filter(d => d.status === 'in_transit').length,
-        completed: all.filter(d => d.status === 'completed').length,
-        pending: all.filter(d => d.status === 'planned').length,
+        inTransit: all.filter((d) => ['in_transit', 'reached'].includes(d.status)).length,
+        completed: all.filter((d) => DONE_STATUSES.includes(d.status)).length,
+        pending: all.filter((d) => OPEN_STATUSES.includes(d.status) && !['in_transit', 'reached'].includes(d.status)).length,
       });
     } catch (err) {
       console.error('DEMyDeliveries load error:', err);
@@ -39,67 +45,39 @@ export default function DEMyDeliveries() {
   useEffect(() => { load(); }, []);
 
   const filtered = useMemo(() => {
-    if (!search) return dispatches;
+    if (!search) return deliveries;
     const q = search.toLowerCase();
-    return dispatches.filter(d =>
-      d.dispatchNumber?.toLowerCase().includes(q) ||
-      d.driverName?.toLowerCase().includes(q) ||
-      d.vehicle?.toLowerCase().includes(q)
+    return deliveries.filter((d) =>
+      d.deliveryNumber?.toLowerCase().includes(q)
+      || d.orderNumber?.toLowerCase().includes(q)
+      || d.dealerName?.toLowerCase().includes(q)
+      || d.vehicleNumber?.toLowerCase().includes(q)
     );
-  }, [dispatches, search]);
+  }, [deliveries, search]);
 
   const columns = [
     { title: '#', key: 'idx', render: (_, __, i) => i + 1, width: 55 },
     {
-      title: 'Dispatch #',
-      dataIndex: 'dispatchNumber',
-      key: 'dispatchNumber',
+      title: 'Delivery #', dataIndex: 'deliveryNumber', key: 'deliveryNumber',
       render: (v) => <Text strong style={{ color: '#FF5F03' }}>{v || '—'}</Text>,
     },
+    { title: 'Order #', dataIndex: 'orderNumber', key: 'orderNumber', render: (v) => v || <Text type="secondary">—</Text> },
+    { title: 'Dealer', dataIndex: 'dealerName', key: 'dealerName', render: (v) => v || <Text type="secondary">—</Text> },
     {
-      title: 'Driver',
-      dataIndex: 'driverName',
-      key: 'driverName',
-      render: (v) => v || <Text type="secondary">—</Text>,
-    },
-    {
-      title: 'Vehicle',
-      dataIndex: 'vehicle',
-      key: 'vehicle',
+      title: 'Vehicle', dataIndex: 'vehicleNumber', key: 'vehicleNumber',
       render: (v) => v ? <Tag color="cyan"><CarOutlined /> {v}</Tag> : <Text type="secondary">—</Text>,
     },
+    { title: 'Trip', dataIndex: 'tripNumber', key: 'tripNumber', render: (v) => v || <Text type="secondary">—</Text> },
     {
-      title: 'Route',
-      key: 'route',
-      render: (_, r) => typeof r.route === 'object' ? r.route?.name || '—' : r.route || <Text type="secondary">—</Text>,
-    },
-    {
-      title: 'Orders',
-      dataIndex: 'orders',
-      key: 'orders',
-      render: (v) => Array.isArray(v) ? <Tag color="blue">{v.length}</Tag> : <Text type="secondary">—</Text>,
-    },
-    {
-      title: 'Dispatch Date',
-      dataIndex: 'dispatchDate',
-      key: 'dispatchDate',
+      title: 'Date', dataIndex: 'deliveryDate', key: 'deliveryDate',
       render: (d) => d ? dayjs(d).format('DD MMM YYYY') : '—',
     },
     {
-      title: 'Delivery Date',
-      dataIndex: 'actualDeliveryDate',
-      key: 'actualDeliveryDate',
-      render: (d) => d ? dayjs(d).format('DD MMM YYYY') : <Text type="secondary">Pending</Text>,
+      title: 'Status', dataIndex: 'status', key: 'status',
+      render: (s) => <Tag color={statusColor[s] || 'default'}>{label(s)}</Tag>,
     },
     {
-      title: 'Status',
-      dataIndex: 'status',
-      key: 'status',
-      render: (s) => <Tag color={statusColor[s] || 'default'}>{s?.replace('_', ' ')?.toUpperCase() || '—'}</Tag>,
-    },
-    {
-      title: 'Actions',
-      key: 'actions',
+      title: 'Actions', key: 'actions',
       render: (_, r) => (
         <Button size="small" icon={<EyeOutlined />} onClick={() => { setSelected(r); setDetailModal(true); }}>View</Button>
       ),
@@ -111,12 +89,11 @@ export default function DEMyDeliveries() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
         <div>
           <Title level={4} style={{ margin: 0, color: '#FF5F03' }}>My Deliveries</Title>
-          <Text type="secondary">All deliveries assigned to delivery executives</Text>
+          <Text type="secondary">Deliveries assigned to you</Text>
         </div>
         <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>Refresh</Button>
       </div>
 
-      {/* Stats */}
       <Row gutter={16} style={{ marginBottom: 24 }}>
         <Col xs={12} sm={6}>
           <Card bordered={false} style={{ background: '#fff7f0', border: '1px solid #FF5F03' }}>
@@ -140,11 +117,10 @@ export default function DEMyDeliveries() {
         </Col>
       </Row>
 
-      {/* Search */}
       <Card style={{ marginBottom: 16 }}>
         <Input
           prefix={<SearchOutlined />}
-          placeholder="Search dispatch #, driver, vehicle..."
+          placeholder="Search delivery #, order #, dealer, vehicle..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           style={{ maxWidth: 400 }}
@@ -152,12 +128,11 @@ export default function DEMyDeliveries() {
         />
       </Card>
 
-      {/* Table */}
       <Card>
         <Table
           columns={columns}
           dataSource={filtered}
-          rowKey={(r) => r._id || Math.random()}
+          rowKey="_id"
           loading={loading}
           pagination={{ pageSize: 20, showSizeChanger: true, showTotal: (t) => `${t} deliveries` }}
           scroll={{ x: 1000 }}
@@ -165,9 +140,8 @@ export default function DEMyDeliveries() {
         />
       </Card>
 
-      {/* Detail Modal */}
       <Modal
-        title={<Space><CarOutlined style={{ color: '#FF5F03' }} />Delivery — {selected?.dispatchNumber}</Space>}
+        title={<Space><CarOutlined style={{ color: '#FF5F03' }} />Delivery — {selected?.deliveryNumber}</Space>}
         open={detailModal}
         onCancel={() => { setDetailModal(false); setSelected(null); }}
         footer={null}
@@ -175,17 +149,16 @@ export default function DEMyDeliveries() {
       >
         {selected && (
           <Descriptions column={2} bordered size="small">
-            <Descriptions.Item label="Dispatch #">{selected.dispatchNumber}</Descriptions.Item>
+            <Descriptions.Item label="Delivery #">{selected.deliveryNumber}</Descriptions.Item>
             <Descriptions.Item label="Status">
-              <Tag color={statusColor[selected.status] || 'default'}>{selected.status?.replace('_', ' ')?.toUpperCase()}</Tag>
+              <Tag color={statusColor[selected.status] || 'default'}>{label(selected.status)}</Tag>
             </Descriptions.Item>
+            <Descriptions.Item label="Order #">{selected.orderNumber || '—'}</Descriptions.Item>
+            <Descriptions.Item label="Dealer">{selected.dealerName || '—'}</Descriptions.Item>
             <Descriptions.Item label="Driver">{selected.driverName || '—'}</Descriptions.Item>
-            <Descriptions.Item label="Vehicle">{selected.vehicle || '—'}</Descriptions.Item>
-            <Descriptions.Item label="Route">{typeof selected.route === 'object' ? selected.route?.name : selected.route || '—'}</Descriptions.Item>
-            <Descriptions.Item label="Dispatch Date">{selected.dispatchDate ? dayjs(selected.dispatchDate).format('DD MMM YYYY') : '—'}</Descriptions.Item>
-            <Descriptions.Item label="Orders">{Array.isArray(selected.orders) ? selected.orders.length : '—'}</Descriptions.Item>
-            <Descriptions.Item label="Actual Delivery">{selected.actualDeliveryDate ? dayjs(selected.actualDeliveryDate).format('DD MMM YYYY') : 'Not yet'}</Descriptions.Item>
-            {selected.notes && <Descriptions.Item label="Notes" span={2}>{selected.notes}</Descriptions.Item>}
+            <Descriptions.Item label="Vehicle">{selected.vehicleNumber || '—'}</Descriptions.Item>
+            <Descriptions.Item label="Trip">{selected.tripNumber || '—'}</Descriptions.Item>
+            <Descriptions.Item label="Date">{selected.deliveryDate ? dayjs(selected.deliveryDate).format('DD MMM YYYY') : '—'}</Descriptions.Item>
           </Descriptions>
         )}
       </Modal>

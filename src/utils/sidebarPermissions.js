@@ -1,0 +1,47 @@
+import { getRoleMenuSections } from '../config/menuConfig.js';
+
+// The permissions the sidebar checks for a page, limited to ids the backend knows.
+const pagePermissions = (item, known) => {
+  const ids = item.permission
+    ? [item.permission]
+    : (item.permissions || item.modulePermissions || []);
+  return ids.filter((id) => known.has(id));
+};
+
+/**
+ * Sidebar menu -> permission sections, in sidebar order.
+ * Returns [{ key, title, icon, pages: [{ key, title, group, depth, permissions, grant, roles }] }]
+ *
+ * `permissions` are every id that makes the sidebar show the page (any one is enough);
+ * `grant` is the page's main permission, the one ticked when the page is selected.
+ */
+export const buildSidebarPermissionSections = (known) => {
+  const flatten = (items, depth, trail) => items.flatMap((item) => {
+    if (item.hasSubmenu && item.items?.length) {
+      return flatten(item.items, depth + 1, [...trail, item.title]);
+    }
+    const permissions = pagePermissions(item, known);
+    if (!permissions.length) return [];
+    return [{
+      key: item.id || item.path || item.title,
+      title: item.title,
+      group: trail.length ? trail.join(' › ') : '',
+      depth,
+      permissions,
+      // When a page accepts any of several permissions, ticking it grants only the
+      // first (the page's main one) so it never hands out e.g. an approve right.
+      grant: permissions[0],
+      roles: item.roles,
+    }];
+  });
+
+  return getRoleMenuSections()
+    .filter(Boolean)
+    .map((section) => {
+      const pages = section.hasSubmenu && section.items?.length
+        ? flatten(section.items, 0, [])
+        : flatten([section], 0, []);
+      return { key: section.id, title: section.title, icon: section.icon, pages };
+    })
+    .filter((section) => section.pages.length > 0);
+};

@@ -9,6 +9,7 @@ const crmService = {
   getLeadSettings: () => api.get('/leads/settings'),
   updateLeadSettings: (data) => api.patch('/leads/settings', data),
   processLeadAssignmentTimeouts: () => api.post('/leads/assignments/process-timeouts'),
+  getDueToday: () => api.get('/leads', { params: { followupDue: 'today', limit: 100 } }),
   getMyLeads: () => api.get('/leads/my-leads'),
   getMyLeadAvailability: () => api.get('/leads/availability/me'),
   updateMyLeadAvailability: (data) => api.patch('/leads/availability/me', data),

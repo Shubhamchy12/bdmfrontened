@@ -358,26 +358,9 @@ const WebsiteOrders = () => {
           <Tooltip title="View Details">
             <Button size="small" type="text" icon={<Eye size={14} />} onClick={() => openDetail(r)} />
           </Tooltip>
-          {r.status === 'confirmed' && canUpdate && (
-            <Tooltip title="Mark Processing">
-              <Button size="small" type="text" icon={<Warehouse size={14} />} onClick={() => handleStatusChange(r, 'processing', 'Order will move to warehouse processing.')} />
-            </Tooltip>
-          )}
-          {r.status === 'processing' && canUpdate && (
-            <Tooltip title="Mark Dispatched">
-              <Button size="small" type="text" icon={<Truck size={14} />} onClick={() => handleStatusChange(r, 'dispatched', 'Order has been handed over to delivery team?')} />
-            </Tooltip>
-          )}
-          {r.status === 'dispatched' && canUpdate && (
-            <Tooltip title="Mark Delivered">
-              <Button size="small" type="text" icon={<CheckCircle size={14} />} onClick={() => handleStatusChange(r, 'delivered', 'Confirm successful delivery to customer.')} />
-            </Tooltip>
-          )}
-          {['confirmed', 'processing'].includes(r.status) && canUpdate && (
-            <Popconfirm title="Cancel this website order?" onConfirm={() => handleStatusChange(r, 'cancelled')} okText="Cancel Order" cancelText="Keep">
-              <Button size="small" type="text" danger icon={<XCircle size={14} />} />
-            </Popconfirm>
-          )}
+          {/* Processing, dispatch and delivery move through the warehouse workflow
+              (pick list, dispatch trip, delivery), which also moves stock. They cannot
+              be set by hand here, so no status buttons are offered. */}
           {canViewDetail && (
             <Tooltip title="Open Full Order">
               <Button size="small" type="text" icon={<FileText size={14} />} onClick={() => navigate(`/sales-purchase/order-view/${r._id}`)} />
@@ -661,26 +644,6 @@ const WebsiteOrders = () => {
               <Button icon={<Truck size={14} />} onClick={openTransportModal}>
                 Assign Transport
               </Button>
-              {selectedOrder.status === 'confirmed' && canUpdate && (
-                <Button icon={<Warehouse size={14} />} onClick={() => handleStatusChange(selectedOrder, 'processing', 'Move to processing?')}>
-                  Start Processing
-                </Button>
-              )}
-              {selectedOrder.status === 'processing' && canUpdate && (
-                <Button icon={<Truck size={14} />} onClick={() => handleStatusChange(selectedOrder, 'dispatched', 'Mark as dispatched?')}>
-                  Mark Dispatched
-                </Button>
-              )}
-              {selectedOrder.status === 'dispatched' && canUpdate && (
-                <Button type="primary" icon={<CheckCircle size={14} />} onClick={() => handleStatusChange(selectedOrder, 'delivered', 'Confirm delivery to customer?')}>
-                  Mark Delivered
-                </Button>
-              )}
-              {['confirmed', 'processing'].includes(selectedOrder.status) && canUpdate && (
-                <Button danger icon={<XCircle size={14} />} onClick={() => handleStatusChange(selectedOrder, 'cancelled')}>
-                  Cancel Order
-                </Button>
-              )}
               <Button icon={<FileText size={14} />} onClick={() => navigate(`/sales-purchase/order-view/${selectedOrder._id}`)}>
                 Open Full Order
               </Button>

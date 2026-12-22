@@ -8,6 +8,7 @@ import {
   Form,
   Grid,
   Input,
+  InputNumber,
   Modal,
   Popconfirm,
   Select,
@@ -24,20 +25,17 @@ import {
   KeyOutlined,
   LockOutlined,
   PlusOutlined,
+  CloseCircleOutlined,
   ReloadOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
 import userService from '../../services/userService.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-
-const SCOPE_OPTIONS = [
-  { value: 'all', label: 'All' },
-  { value: 'selected', label: 'Selected only' },
-  { value: 'none', label: 'None' },
-];
+import SidebarPermissionPicker from '../../components/users/SidebarPermissionPicker.jsx';
 
 const EMPTY_OPTIONS = {
   branches: [],
+  companies: [],
   warehouses: [],
   regions: [],
   dealers: [],
@@ -46,97 +44,7 @@ const EMPTY_OPTIONS = {
   employees: [],
 };
 
-const EMPTY_AVAILABILITY = {
-  warehouses: { available: true, reason: null },
-  regions: { available: false, reason: 'Assignment options are loading.' },
-  dealers: { available: false, reason: 'Assignment options are loading.' },
-  departments: { available: false, reason: 'Assignment options are loading.' },
-  reports: { available: true, reason: null },
-  employees: { available: false, reason: 'Assignment options are loading.' },
-};
-
-const DIMENSION_FIELDS = {
-  warehouses: 'assignedWarehouses',
-  regions: 'assignedRegions',
-  dealers: 'assignedDealers',
-  departments: 'assignedDepartments',
-  reports: 'assignedReports',
-  employees: 'assignedEmployees',
-};
-
 const idsOf = (values = []) => values.map((value) => value?._id || value).filter(Boolean);
-
-const inferredScope = (user, dimension, values) => (
-  user?.assignmentScopes?.[dimension] || (values.length ? 'selected' : 'none')
-);
-
-const AssignmentScopeField = ({
-  form,
-  dimension,
-  label,
-  fieldName,
-  options,
-  availability,
-  placeholder,
-  mode = 'multiple',
-  extra,
-}) => {
-  if (availability?.available === false) {
-    return (
-      <div className="mb-4">
-        <div className="mb-2 text-sm font-medium text-gray-700">{label}</div>
-        <Alert type="info" showIcon message="Unavailable" description={availability.reason} />
-      </div>
-    );
-  }
-
-  return (
-    <div className="grid grid-cols-1 gap-0 md:grid-cols-2 md:gap-4">
-      <Form.Item
-        name={['assignmentScopes', dimension]}
-        label={`${label} Scope`}
-        rules={[{ required: true, message: `Select a ${label.toLowerCase()} scope` }]}
-        extra={extra}
-      >
-        <Select
-          options={availability?.allowAll === false
-            ? SCOPE_OPTIONS.filter((option) => option.value !== 'all')
-            : SCOPE_OPTIONS}
-          onChange={(scope) => {
-            if (scope !== 'selected') form.setFieldValue(fieldName, []);
-          }}
-        />
-      </Form.Item>
-      <Form.Item noStyle shouldUpdate={(previous, current) => (
-        previous.assignmentScopes?.[dimension] !== current.assignmentScopes?.[dimension]
-      )}>
-        {() => form.getFieldValue(['assignmentScopes', dimension]) === 'selected' ? (
-          <Form.Item
-            name={fieldName}
-            label={`Selected ${label}`}
-            rules={[{ required: true, type: 'array', min: 1, message: `Select at least one ${label.toLowerCase()}` }]}
-          >
-            <Select
-              mode={mode}
-              showSearch
-              allowClear
-              optionFilterProp="label"
-              placeholder={placeholder}
-              options={options}
-              tokenSeparators={mode === 'tags' ? [','] : undefined}
-            />
-          </Form.Item>
-        ) : (
-          <div className="mb-4 flex min-h-16 items-center rounded-md bg-gray-50 px-3 text-xs text-gray-500">
-            {form.getFieldValue(['assignmentScopes', dimension]) === 'all'
-              ? `All permitted ${label.toLowerCase()} are in scope; no individual selections are stored.`
-              : `No ${label.toLowerCase()} are in scope.`}
-          </div>
-        )}
-      </Form.Item>
-    </div>
-  );
-};
 
 const AccountAccessPreview = ({ form, permissionsConfig, rolePermissions, roleInfo }) => (
   <Form.Item
@@ -228,7 +136,7 @@ const AccountAccessPreview = ({ form, permissionsConfig, rolePermissions, roleIn
               type="info"
               showIcon
               message={`${pickingSortingCatalog.map((group) => group.category).join(', ')} assignment guidance`}
-              description="Assign at least one branch, choose the default branch used after sign-in, and set Warehouse Scope to All or Selected. Selected warehouses are limited to the assigned branches."
+              description="Assign at least one branch, choose the default branch used after sign-in."
             />
           )}
         </div>
@@ -259,8 +167,10 @@ const UserManagement = () => {
   const [sensitivePermissions, setSensitivePermissions] = useState({});
   const [roleInfo, setRoleInfo] = useState({});
   const [assignmentOptions, setAssignmentOptions] = useState(EMPTY_OPTIONS);
-  const [assignmentAvailability, setAssignmentAvailability] = useState(EMPTY_AVAILABILITY);
   const [form] = Form.useForm();
+  const [roleForm] = Form.useForm();
+  const [roleModalOpen, setRoleModalOpen] = useState(false);
+  const [roleSaving, setRoleSaving] = useState(false);
   const [resetPasswordForm] = Form.useForm();
 
   const roleOptions = Object.entries(roleInfo).map(([value, info]) => ({
@@ -275,17 +185,7 @@ const UserManagement = () => {
       < (roleInfo[currentUser?.role]?.rank ?? Number.NEGATIVE_INFINITY);
   });
   const branches = assignmentOptions.branches;
-  // Grouped permission options so the Add/Edit modal list mirrors the drawer —
-  // each backend category (including "Picking & Sorting App") shows as its own
-  // labeled section, with the app's Picking / Sorting / Loading permissions listed.
-  const allPermissionOptions = Object.entries(permissionsConfig)
-    .map(([category, permissions]) => ({
-      label: category,
-      options: (permissions || [])
-        .filter((permission) => permission.id !== '*')
-        .map((permission) => ({ value: permission.id, label: permission.name })),
-    }))
-    .filter((group) => group.options.length > 0);
+  const companies = assignmentOptions.companies;
 
   const fetchUsers = useCallback(async (page = 1, pageSize = 10) => {
     setLoading(true);
@@ -335,7 +235,6 @@ const UserManagement = () => {
         }
         if (optionsResponse.success) {
           setAssignmentOptions({ ...EMPTY_OPTIONS, ...(optionsResponse.data || {}) });
-          setAssignmentAvailability({ ...EMPTY_AVAILABILITY, ...(optionsResponse.availability || {}) });
         }
       } catch (error) {
         message.error(error.message || 'Failed to load user assignment options');
@@ -352,33 +251,12 @@ const UserManagement = () => {
       form.resetFields();
       form.setFieldsValue({
         status: 'Active',
-        permissionMode: 'role_default',
+        permissionMode: 'custom',
         permissions: [],
         assignedBranches: [],
-        assignedWarehouses: [],
-        assignedRegions: [],
-        assignedDealers: [],
-        assignedDepartments: [],
-        assignedReports: [],
-        assignedEmployees: [],
-        assignmentScopes: {
-          warehouses: 'none',
-          regions: 'none',
-          dealers: 'none',
-          departments: 'none',
-          reports: 'none',
-          employees: 'none',
-        },
+        assignedCompanies: [],
       });
     } else {
-      const assignedWarehouses = user.assignedWarehouses?.length
-        ? idsOf(user.assignedWarehouses)
-        : idsOf(user.assignedWarehouse ? [user.assignedWarehouse] : []);
-      const assignedRegions = idsOf(user.assignedRegions);
-      const assignedDealers = idsOf(user.assignedDealers);
-      const assignedDepartments = user.assignedDepartments || [];
-      const assignedReports = user.assignedReports || [];
-      const assignedEmployees = idsOf(user.assignedEmployees);
       form.setFieldsValue({
         name: user.name,
         username: user.username,
@@ -390,24 +268,72 @@ const UserManagement = () => {
         permissions: (user.permissions || []).filter((permission) => permission !== '*'),
         assignedBranches: idsOf(user.assignedBranches),
         defaultBranch: user.defaultBranch?._id || user.defaultBranch,
-        assignedWarehouses,
-        assignedRegions,
-        assignedDealers,
-        assignedDepartments,
-        assignedReports,
-        assignedEmployees,
-        assignmentScopes: {
-          warehouses: inferredScope(user, 'warehouses', assignedWarehouses),
-          regions: inferredScope(user, 'regions', assignedRegions),
-          dealers: inferredScope(user, 'dealers', assignedDealers),
-          departments: inferredScope(user, 'departments', assignedDepartments),
-          reports: inferredScope(user, 'reports', assignedReports),
-          employees: inferredScope(user, 'employees', assignedEmployees),
-        },
+        assignedCompanies: idsOf(user.assignedCompanies),
+        maxDiscountPercent: user.maxDiscountPercent ?? null,
         password: '',
       });
     }
     setUserModalOpen(true);
+  };
+
+  // For a new user, picking a role pre-ticks that role's modules so the admin can
+  // then add or remove modules manually. Roles with unrestricted access ('*') keep
+  // role defaults because the UI never grants the wildcard.
+  const handleRoleChange = (role) => {
+    if (selectedUser) return;
+    const preset = rolePermissions[role] || [];
+    if (preset.includes('*')) {
+      form.setFieldsValue({ permissionMode: 'role_default', permissions: [] });
+    } else {
+      form.setFieldsValue({ permissionMode: 'custom', permissions: [...preset] });
+    }
+  };
+
+  const refreshRoleConfig = async () => {
+    const configResponse = await userService.getPermissionsConfig();
+    if (configResponse.success) {
+      setPermissionsConfig(configResponse.permissions || {});
+      setRolePermissions(configResponse.rolePermissions || {});
+      setSensitivePermissions(configResponse.sensitivePermissions || {});
+      setRoleInfo(configResponse.roleInfo || {});
+    }
+    return configResponse;
+  };
+  const openRoleModal = () => {
+    roleForm.resetFields();
+    setRoleModalOpen(true);
+  };
+  const handleAddRole = async () => {
+    try {
+      const values = await roleForm.validateFields();
+      setRoleSaving(true);
+      const response = await userService.createRole({ name: values.name });
+
+      await refreshRoleConfig();
+      message.success(response.message || 'Role added');
+      setRoleModalOpen(false);
+      // Select the new role in the user form that is open behind this window.
+      form.setFieldsValue({ role: response.data.key });
+      handleRoleChange(response.data.key);
+    } catch (error) {
+      if (error?.errorFields) return; // field errors are already shown on the form
+      message.error(error.message || 'Could not add the role');
+    } finally {
+      setRoleSaving(false);
+    }
+  };
+  const branchesForCompanies = (companyIds = []) => branches.filter((branch) => (
+    (branch.companies || []).some((company) => companyIds.includes(company?._id || company))
+  ));
+
+  const handleCompanyChange = (selectedCompanies) => {
+    const allowed = new Set(branchesForCompanies(selectedCompanies).map((branch) => branch._id));
+    const keptBranches = (form.getFieldValue('assignedBranches') || []).filter((id) => allowed.has(id));
+    const currentDefault = form.getFieldValue('defaultBranch');
+    form.setFieldsValue({
+      assignedBranches: keptBranches,
+      defaultBranch: currentDefault && keptBranches.includes(currentDefault) ? currentDefault : undefined,
+    });
   };
 
   const closeUserModal = () => {
@@ -424,17 +350,10 @@ const UserManagement = () => {
         return;
       }
       if (selectedUser) delete values.password;
+      // The discount limit belongs to Sales Executives only; clear it for any other role.
+      if (values.role !== 'sales_executive') values.maxDiscountPercent = null;
       if (values.permissionMode === 'role_default') delete values.permissions;
       else values.permissions = (values.permissions || []).filter((permission) => permission !== '*');
-
-      const scopes = { ...(values.assignmentScopes || {}) };
-      Object.entries(DIMENSION_FIELDS).forEach(([dimension, fieldName]) => {
-        if (assignmentAvailability[dimension]?.available === false) {
-          delete scopes[dimension];
-          delete values[fieldName];
-        }
-      });
-      values.assignmentScopes = scopes;
 
       setLoading(true);
       const editedUserId = selectedUser?._id;
@@ -470,7 +389,7 @@ const UserManagement = () => {
     }
   };
 
-  // Deactivation, not deletion — the backend never removes a user record. A Sales
+  // Deactivation, not deletion â€” the backend never removes a user record. A Sales
   // Executive who still holds dealers is refused with 409 and the dealer list,
   // because a dealer's branch is derived from their executive; that response has to
   // be handled or the account simply cannot be deactivated from this screen.
@@ -492,6 +411,44 @@ const UserManagement = () => {
       }
       message.error(error.message || 'Failed to deactivate user');
     }
+  };
+
+  // Permanent deletion is only offered for accounts that are already switched off.
+  // The server also refuses when business records still reference the user.
+  const confirmPermanentDelete = (record) => {
+    let typed = '';
+    Modal.confirm({
+      title: `Delete ${record.name} permanently?`,
+      icon: <ExclamationCircleOutlined style={{ color: '#cf1322' }} />,
+      width: 520,
+      okText: 'Delete permanently',
+      okButtonProps: { danger: true },
+      content: (
+        <div>
+          <p className="mb-2 text-sm">
+            This removes the account for good and cannot be undone. It is refused if any orders, invoices or
+            employee records still point to this user.
+          </p>
+          <p className="mb-1 text-xs text-gray-500">Type <b>{record.email}</b> to confirm.</p>
+          <Input autoFocus placeholder={record.email} onChange={(event) => { typed = event.target.value; }} />
+        </div>
+      ),
+      onOk: async () => {
+        try {
+          const response = await userService.deleteUserPermanently(record._id, { confirmEmail: typed });
+          message.success(response.message || 'User deleted');
+          fetchUsers(pagination.current, pagination.pageSize);
+        } catch (error) {
+          const models = error.details?.byModel || [];
+          message.error(
+            models.length
+              ? `${error.message} (${models.map((item) => `${item.model}: ${item.count}`).join(', ')})`
+              : error.message || 'Failed to delete user'
+          );
+          throw error;
+        }
+      },
+    });
   };
 
   const promptDealerHandover = (userId, error) => {
@@ -519,7 +476,7 @@ const UserManagement = () => {
             <div className="mb-3 max-h-32 overflow-auto rounded bg-gray-50 p-2 text-xs">
               {dealers.map((dealer) => (
                 <div key={dealer._id || dealer.dealerCode}>
-                  {dealer.dealerCode ? `${dealer.dealerCode} — ` : ''}{dealer.businessName || dealer.name}
+                  {dealer.dealerCode ? `${dealer.dealerCode} â€” ` : ''}{dealer.businessName || dealer.name}
                 </div>
               ))}
             </div>
@@ -631,40 +588,26 @@ const UserManagement = () => {
     }
   };
 
-  const selectedBranchIds = Form.useWatch('assignedBranches', form) || [];
-  const selectedRegionIds = Form.useWatch('assignedRegions', form) || [];
-  const regionScope = Form.useWatch(['assignmentScopes', 'regions'], form);
-  const warehouseOptions = assignmentOptions.warehouses
-    .filter((warehouse) => selectedBranchIds.includes(warehouse.branch?._id || warehouse.branch))
-    .map((warehouse) => ({
-      value: warehouse._id,
-      label: `${warehouse.warehouseCode || 'Warehouse'} — ${warehouse.name}`,
-    }));
-  const dealerOptions = assignmentOptions.dealers
-    .filter((dealer) => regionScope !== 'selected'
-      || selectedRegionIds.includes(dealer.assignedRegion?._id || dealer.assignedRegion))
-    .map((dealer) => ({
-      value: dealer._id,
-      label: `${dealer.dealerCode || 'Dealer'} — ${dealer.businessName}`,
-    }));
-
   const columns = [
     {
       title: 'User',
       key: 'user',
+      width: 260,
+      // Fixed width with wrapping so a long email stays inside its own cell
+      // instead of running into the Phone column.
       render: (_, record) => (
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#FF5F03]/10 text-sm font-semibold text-[#FF5F03]">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#FF5F03]/10 text-sm font-semibold text-[#FF5F03]">
             {record.name?.charAt(0)?.toUpperCase()}
           </div>
-          <div>
-            <div className="text-sm font-medium text-gray-900">{record.name}</div>
-            <div className="text-xs text-gray-500">{record.email}</div>
+          <div className="min-w-0">
+            <div className="text-sm font-medium text-gray-900 break-words">{record.name}</div>
+            <div className="text-xs text-gray-500 break-all" title={record.email}>{record.email}</div>
           </div>
         </div>
       ),
     },
-    { title: 'Phone', dataIndex: 'phone', key: 'phone' },
+    { title: 'Phone', dataIndex: 'phone', key: 'phone', width: 120 },
     {
       title: 'Role',
       dataIndex: 'role',
@@ -692,15 +635,19 @@ const UserManagement = () => {
       },
     },
     {
-      title: 'Warehouses',
-      key: 'warehouses',
+      title: 'Companies',
+      key: 'companies',
       render: (_, record) => {
-        const assigned = record.assignedWarehouses?.length
-          ? record.assignedWarehouses
-          : (record.assignedWarehouse ? [record.assignedWarehouse] : []);
-        const scope = record.assignmentScopes?.warehouses || (assigned.length ? 'selected' : 'none');
-        if (scope !== 'selected') return <Tag>{scope}</Tag>;
-        return <span className="text-xs text-gray-600">{assigned.length} selected</span>;
+        const assigned = record.assignedCompanies || [];
+        if (!assigned.length) return <span className="text-xs text-amber-600">Not assigned</span>;
+        return (
+          <Space size={[0, 4]} wrap>
+            {assigned.slice(0, 2).map((company) => (
+              <Tag key={company._id || company}>{company.tradeName || company.legalName || company}</Tag>
+            ))}
+            {assigned.length > 2 && <Tag>+{assigned.length - 2}</Tag>}
+          </Space>
+        );
       },
     },
     {
@@ -803,6 +750,19 @@ const UserManagement = () => {
               <Tooltip title="Deactivate"><Button type="text" size="small" danger icon={<DeleteOutlined />} /></Tooltip>
             </Popconfirm>
           )}
+          {record._id !== currentUser?._id
+            && ['owner', 'super_admin'].includes(currentUser?.role)
+            && record.status !== 'Active' && (
+            <Tooltip title="Delete permanently">
+              <Button
+                type="text"
+                size="small"
+                danger
+                icon={<CloseCircleOutlined />}
+                onClick={() => confirmPermanentDelete(record)}
+              />
+            </Tooltip>
+          )}
         </Space>
       ),
     },
@@ -833,7 +793,7 @@ const UserManagement = () => {
           <Select placeholder="All Roles" options={roleOptions.filter((option) => option.value !== 'dealer')} value={roleFilter} onChange={setRoleFilter} allowClear className="sm:w-44" />
           <Select
             placeholder="All Branches"
-            options={branches.map((branch) => ({ value: branch._id, label: `${branch.branchCode} — ${branch.name}` }))}
+            options={branches.map((branch) => ({ value: branch._id, label: `${branch.branchCode} â€” ${branch.name}` }))}
             value={branchFilter}
             onChange={setBranchFilter}
             allowClear
@@ -898,7 +858,7 @@ const UserManagement = () => {
           <div className="grid grid-cols-1 gap-0 md:grid-cols-2 md:gap-4">
             <Form.Item name="name" label="Full Name" rules={[{ required: true, message: 'Name is required' }]}><Input /></Form.Item>
             <Form.Item name="username" label="Username" rules={[{ required: true, message: 'Username is required' }]}><Input /></Form.Item>
-            <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email', message: 'Valid email required' }]}><Input /></Form.Item>
+            <Form.Item name="email" label="Email" extra={selectedUser ? undefined : 'The employee signs in on the login page with this email.'} rules={[{ required: true, type: 'email', message: 'Valid email required' }]}><Input /></Form.Item>
             <Form.Item
               name="phone"
               label="Mobile Number"
@@ -919,13 +879,41 @@ const UserManagement = () => {
               <Input inputMode="tel" autoComplete="tel" maxLength={20} placeholder="e.g. 9876543210" />
             </Form.Item>
             <Form.Item name="role" label="Role" rules={[{ required: true, message: 'Select a role' }]}>
-              <Select options={manageableRoleOptions} optionFilterProp="label" showSearch />
+              <Select
+                options={manageableRoleOptions}
+                optionFilterProp="label"
+                showSearch
+                onChange={handleRoleChange}
+                popupRender={(menu) => (
+                  <>
+                    {menu}
+                    <Divider style={{ margin: '6px 0' }} />
+                    <Button type="link" icon={<PlusOutlined />} onClick={openRoleModal}>
+                      Add new role / position
+                    </Button>
+                  </>
+                )}
+              />
             </Form.Item>
+            {/* Shown only once "Sales Executive" is picked as the role. */}
+            <Form.Item noStyle shouldUpdate={(previous, current) => previous.role !== current.role}>
+              {() => (form.getFieldValue('role') !== 'sales_executive' ? null : (
+                <Form.Item
+                  name="maxDiscountPercent"
+                  label="Max Discount %"
+                  tooltip="The most extra discount this user can give on a quotation or sales order line, compared with the system price. Covers line discount, overall discount and a lower manual rate. Leave blank for no limit."
+                  extra="Leave blank for no limit."
+                >
+                  <InputNumber min={0} max={100} step={0.5} precision={2} className="w-full" placeholder="No limit" addonAfter="%" />
+                </Form.Item>
+              ))}
+            </Form.Item>
+            {selectedUser && (
             <Form.Item
               name="status"
               label="Status"
               extra={selectedUser?.status === 'Active'
-                ? 'Use the deactivate action in the row menu to switch an active user off — it captures a reason and handles dependent records.'
+                ? 'Use the deactivate action in the row menu to switch an active user off â€” it captures a reason and handles dependent records.'
                 : undefined}
             >
               <Select
@@ -934,15 +922,18 @@ const UserManagement = () => {
                   {
                     value: 'Inactive',
                     label: 'Inactive',
-                    // The server rejects Active → Inactive here on purpose; offering
+                    // The server rejects Active â†’ Inactive here on purpose; offering
                     // it would only produce a confusing 422.
                     disabled: selectedUser?.status === 'Active',
                   },
                 ]}
               />
             </Form.Item>
+            )}
           </div>
 
+          <Divider orientation="left">Module Access</Divider>
+          {(<>
           <div className="grid grid-cols-1 gap-0 md:grid-cols-2 md:gap-4">
             <Form.Item name="permissionMode" label="Permission Mode" rules={[{ required: true }]}>
               <Select options={[
@@ -951,17 +942,21 @@ const UserManagement = () => {
               ]} />
             </Form.Item>
             <Form.Item noStyle shouldUpdate={(previous, current) => previous.permissionMode !== current.permissionMode || previous.role !== current.role}>
-              {() => form.getFieldValue('permissionMode') === 'custom' ? (
-                <Form.Item name="permissions" label="Custom Permissions">
-                  <Select mode="multiple" showSearch allowClear optionFilterProp="label" options={allPermissionOptions} placeholder="Select permissions" />
-                </Form.Item>
-              ) : (
+              {() => (form.getFieldValue('permissionMode') === 'custom' ? null : (
                 <div className="mb-4 flex min-h-16 items-center rounded-md bg-blue-50 px-3 text-xs text-blue-700">
                   Defaults come from the backend role configuration ({(rolePermissions[form.getFieldValue('role')] || []).length} configured).
                 </div>
-              )}
+              ))}
             </Form.Item>
           </div>
+          {/* Full width: the picker mirrors the sidebar sections and needs the room. */}
+          <Form.Item noStyle shouldUpdate={(previous, current) => previous.permissionMode !== current.permissionMode}>
+            {() => (form.getFieldValue('permissionMode') === 'custom' ? (
+              <Form.Item name="permissions" label="Custom Permissions">
+                <SidebarPermissionPicker permissionsConfig={permissionsConfig} />
+              </Form.Item>
+            ) : null)}
+          </Form.Item>
 
           <AccountAccessPreview
             form={form}
@@ -969,84 +964,61 @@ const UserManagement = () => {
             rolePermissions={rolePermissions}
             roleInfo={roleInfo}
           />
+          </>)}
 
-          <Divider orientation="left">Branch Assignment</Divider>
+          <Divider orientation="left">Company &amp; Branch Assignment</Divider>
           <div className="grid grid-cols-1 gap-0 md:grid-cols-2 md:gap-4">
-            <Form.Item name="assignedBranches" label="Assigned Branches" rules={[{ required: branches.length > 0, type: 'array', min: branches.length > 0 ? 1 : 0, message: 'Assign at least one branch' }]}>
+            <Form.Item
+              name="assignedCompanies"
+              label="Assigned Companies"
+              rules={[{ required: companies.length > 0, type: 'array', min: companies.length > 0 ? 1 : 0, message: 'Select at least one company first' }]}
+            >
               <Select
                 mode="multiple"
                 showSearch
+                allowClear
                 optionFilterProp="label"
-                options={branches.map((branch) => ({ value: branch._id, label: `${branch.branchCode} — ${branch.name}` }))}
-                onChange={(selected) => {
-                  const currentDefault = form.getFieldValue('defaultBranch');
-                  if (currentDefault && !selected.includes(currentDefault)) form.setFieldValue('defaultBranch', undefined);
-                  const allowedWarehouses = new Set(assignmentOptions.warehouses
-                    .filter((warehouse) => selected.includes(warehouse.branch?._id || warehouse.branch))
-                    .map((warehouse) => warehouse._id));
-                  form.setFieldValue('assignedWarehouses', (form.getFieldValue('assignedWarehouses') || [])
-                    .filter((warehouseId) => allowedWarehouses.has(warehouseId)));
-                }}
+                placeholder="Select company first"
+                options={companies.map((company) => ({ value: company._id, label: company.tradeName ? `${company.legalName} (${company.tradeName})` : company.legalName }))}
+                onChange={handleCompanyChange}
               />
-            </Form.Item>
-            <Form.Item noStyle shouldUpdate={(previous, current) => previous.assignedBranches !== current.assignedBranches}>
-              {() => (
-                <Form.Item name="defaultBranch" label="Default Branch">
-                  <Select
-                    allowClear
-                    options={branches
-                      .filter((branch) => (form.getFieldValue('assignedBranches') || []).includes(branch._id))
-                      .map((branch) => ({ value: branch._id, label: `${branch.branchCode} — ${branch.name}` }))}
-                  />
-                </Form.Item>
-              )}
             </Form.Item>
           </div>
 
-          <Divider orientation="left">Assignment Scopes</Divider>
-          <AssignmentScopeField form={form} dimension="warehouses" label="Warehouses" fieldName="assignedWarehouses" options={warehouseOptions} availability={assignmentAvailability.warehouses} placeholder="Select warehouses" />
-          <AssignmentScopeField
-            form={form}
-            dimension="regions"
-            label="Regions"
-            fieldName="assignedRegions"
-            options={assignmentOptions.regions.map((region) => ({ value: region._id, label: region.state ? `${region.name} — ${region.state}` : region.name }))}
-            availability={assignmentAvailability.regions}
-            placeholder="Select regions"
-          />
-          <AssignmentScopeField form={form} dimension="dealers" label="Dealers" fieldName="assignedDealers" options={dealerOptions} availability={assignmentAvailability.dealers} placeholder="Select dealers" extra="When region scope is selected, dealers must belong to those regions." />
-          <AssignmentScopeField
-            form={form}
-            dimension="departments"
-            label="Departments"
-            fieldName="assignedDepartments"
-            options={assignmentOptions.departments.map((department) => ({ value: department, label: department }))}
-            availability={assignmentAvailability.departments}
-            placeholder="Select or enter departments"
-            mode="tags"
-          />
-          <AssignmentScopeField
-            form={form}
-            dimension="reports"
-            label="Reports"
-            fieldName="assignedReports"
-            options={assignmentOptions.reports.map((report) => ({ value: report.id, label: report.name }))}
-            availability={assignmentAvailability.reports}
-            placeholder="Select report permissions"
-            extra="Only canonical report permissions that you can grant are listed."
-          />
-          <AssignmentScopeField
-            form={form}
-            dimension="employees"
-            label="Employees"
-            fieldName="assignedEmployees"
-            options={assignmentOptions.employees.map((employee) => ({
-              value: employee._id,
-              label: `${employee.name} (${employee.empId || 'No ID'})${employee.designation ? ` — ${employee.designation}` : ''}`,
-            }))}
-            availability={assignmentAvailability.employees}
-            placeholder="Select employees"
-          />
+          <Form.Item noStyle shouldUpdate={(previous, current) => previous.assignedCompanies !== current.assignedCompanies || previous.assignedBranches !== current.assignedBranches}>
+            {() => {
+              const selectedCompanies = form.getFieldValue('assignedCompanies') || [];
+              const availableBranches = branchesForCompanies(selectedCompanies);
+              const toOption = (branch) => ({ value: branch._id, label: `${branch.branchCode} — ${branch.name}` });
+              return (
+                <div className="grid grid-cols-1 gap-0 md:grid-cols-2 md:gap-4">
+                  <Form.Item name="assignedBranches" label="Assigned Branches" rules={[{ required: branches.length > 0, type: 'array', min: branches.length > 0 ? 1 : 0, message: 'Assign at least one branch' }]}>
+                    <Select
+                      mode="multiple"
+                      showSearch
+                      optionFilterProp="label"
+                      disabled={!selectedCompanies.length}
+                      placeholder={selectedCompanies.length ? 'Select branches' : 'Select a company first'}
+                      notFoundContent="No branches are linked to the selected company"
+                      options={availableBranches.map(toOption)}
+                      onChange={(selected) => {
+                        const currentDefault = form.getFieldValue('defaultBranch');
+                        if (currentDefault && !selected.includes(currentDefault)) form.setFieldValue('defaultBranch', undefined);
+                      }}
+                    />
+                  </Form.Item>
+                  <Form.Item name="defaultBranch" label="Default Branch">
+                    <Select
+                      allowClear
+                      options={availableBranches
+                        .filter((branch) => (form.getFieldValue('assignedBranches') || []).includes(branch._id))
+                        .map(toOption)}
+                    />
+                  </Form.Item>
+                </div>
+              );
+            }}
+          </Form.Item>
 
           {!selectedUser && (
             <>
@@ -1054,6 +1026,7 @@ const UserManagement = () => {
               <Form.Item
                 name="password"
                 label="Initial Password"
+                extra="Share this password with the employee. They sign in with the email above and this password."
                 rules={[
                   { required: true, min: 10, message: 'Use at least 10 characters' },
                   {
@@ -1074,7 +1047,38 @@ const UserManagement = () => {
       </Modal>
 
       <Modal
-        title={`Reset Password${resetPasswordUser ? ` — ${resetPasswordUser.name}` : ''}`}
+        title="Add New Role / Position"
+        open={roleModalOpen}
+        onCancel={() => setRoleModalOpen(false)}
+        onOk={handleAddRole}
+        okText="Add Role"
+        confirmLoading={roleSaving}
+        maskClosable={false}
+        destroyOnHidden
+        width={420}
+      >
+        <Form form={roleForm} name="addRole" layout="vertical">
+          <Form.Item
+            name="name"
+            label="Role / position name"
+            rules={[
+              { required: true, whitespace: true, message: 'Enter the role name' },
+              { min: 2, max: 60, message: 'Use 2 to 60 characters' },
+              {
+                validator: (_, value) => {
+                  const typed = String(value || '').trim().toLowerCase();
+                  const exists = typed && Object.values(roleInfo).some((info) => String(info.name).toLowerCase() === typed);
+                  return exists ? Promise.reject(new Error('A role with this name already exists')) : Promise.resolve();
+                },
+              },
+            ]}
+          >
+            <Input maxLength={60} placeholder="e.g. Store Keeper" autoFocus />
+          </Form.Item>
+        </Form>
+      </Modal>
+      <Modal
+        title={`Reset Password${resetPasswordUser ? ` â€” ${resetPasswordUser.name}` : ''}`}
         open={resetPasswordModalOpen}
         onCancel={() => {
           setResetPasswordModalOpen(false);
@@ -1219,7 +1223,7 @@ const PermissionDrawer = ({
             <p className="mb-2">{warning}</p>
             <p className="text-xs text-gray-500">
               Granting this to {user.name} ({roleInfo[user.role]?.name || user.role}) is not reversible from an audit
-              point of view — the change is recorded either way.
+              point of view â€” the change is recorded either way.
             </p>
           </div>
         ),
@@ -1238,7 +1242,7 @@ const PermissionDrawer = ({
 
   return (
     <Drawer
-      title={`Permissions — ${user.name}`}
+      title={`Permissions â€” ${user.name}`}
       open={open}
       onClose={onClose}
       width={screens.lg ? 720 : screens.md ? 560 : '100%'}
@@ -1268,7 +1272,7 @@ const PermissionDrawer = ({
               : `This account no longer follows the ${roleInfo[user.role]?.name || user.role} preset. Use Role Defaults to put it back.`}
           />
 
-          {/* Live comparison against the role preset — the thing that makes an
+          {/* Live comparison against the role preset â€” the thing that makes an
               over-permissioned account obvious instead of invisible. */}
           <div className="grid grid-cols-3 gap-2 rounded-lg bg-gray-50 p-3 text-center">
             <div>

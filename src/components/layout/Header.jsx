@@ -1,14 +1,43 @@
 import { useEffect, useState } from 'react';
+import { Select } from 'antd';
+import api from '../../config/api.js';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import notificationService from '../../services/notificationService.js';
-import { Menu, Bell, Building2 } from 'lucide-react';
+import { Menu, Bell, Building2, Briefcase } from 'lucide-react';
 
 const Header = ({ onMenuToggle }) => {
-  const { user, activeBranchId, setActiveBranch, hasPermission } = useAuth();
+  const { user, activeBranchId, hasPermission, activeCompanyIds, setActiveCompany, branchesForCompany, viewBranchIds, isMultiBranch, isAllBranches, setViewBranches, activeBranch } = useAuth();
   const navigate = useNavigate();
   const [unreadCount, setUnreadCount] = useState(0);
-  const branches = user?.assignedBranches || [];
+  const [companies, setCompanies] = useState([]);
+  const branches = branchesForCompany(activeCompanyIds);
+  // Picks are staged while the dropdown is open and applied when it closes, because
+  // applying reloads the page content and would close the dropdown after each click.
+  const [branchDraft, setBranchDraft] = useState(null);
+  const [branchOpen, setBranchOpen] = useState(false);
+  const ALL = 'all';
+  const currentIds = isAllBranches ? [ALL] : viewBranchIds;
+  const shownBranchIds = branchDraft ?? currentIds;
+  // "All branches" and specific branches are exclusive: picking one clears the other.
+  const normalizePick = (ids, previous) => {
+    const addedAll = ids.includes(ALL) && !previous.includes(ALL);
+    if (addedAll) return [ALL];
+    const specific = ids.filter((id) => id !== ALL);
+    return specific.length ? specific : [ALL];
+  };
+  const applyBranches = (ids) => {
+    setBranchDraft(null);
+    const next = ids?.length ? ids : [ALL];
+    if (next.join(',') !== currentIds.join(',')) setViewBranches(next);
+  };
+
+  useEffect(() => {
+    if (!user) return;
+    api.get('/masters/companies/lookup')
+      .then((response) => setCompanies(response?.data || []))
+      .catch(() => setCompanies([]));
+  }, [user?._id]);
 
   useEffect(() => {
     if (!activeBranchId || !hasPermission('notification.inbox')) return;
@@ -52,24 +81,65 @@ const Header = ({ onMenuToggle }) => {
       </div>
 
       {/* Active business branch */}
-      <div className="flex-1 flex justify-center px-3">
+      <div className="flex-1 flex justify-center items-center gap-3 px-3">
+        {companies.length > 0 && (
+          // A div, not a label: a label would forward clicks and close the multi-select.
+          <div className="flex items-center gap-2 text-sm text-gray-600 max-w-sm w-full">
+            <Briefcase size={17} className="shrink-0 text-[#FF5F03]" />
+            <Select
+              mode="multiple"
+              aria-label="Active companies"
+              allowClear
+              maxTagCount="responsive"
+              placeholder="All companies"
+              value={activeCompanyIds}
+              onChange={setActiveCompany}
+              optionFilterProp="label"
+              className="w-full"
+              options={companies.map((company) => ({
+                value: company._id,
+                label: company.tradeName || company.legalName,
+              }))}
+            />
+          </div>
+        )}
         {branches.length > 0 ? (
-          <label className="flex items-center gap-2 text-sm text-gray-600 max-w-xs w-full">
-            <Building2 size={17} className="shrink-0 text-[#FF5F03]" />
-            <select
-              aria-label="Active branch"
-              value={activeBranchId}
-              onChange={(event) => setActiveBranch(event.target.value)}
-              className="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-medium text-gray-800 outline-none focus:border-[#FF5F03]"
-              disabled={branches.length === 1}
-            >
-              {branches.map((branch) => (
-                <option key={branch._id} value={branch._id}>
-                  {branch.branchCode ? `${branch.branchCode} — ` : ''}{branch.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="flex flex-col max-w-sm w-full">
+            <div className="flex items-center gap-2 text-sm text-gray-600">
+              <Building2 size={17} className="shrink-0 text-[#FF5F03]" />
+              <Select
+                mode="multiple"
+                aria-label="Branches"
+                maxTagCount="responsive"
+                placeholder="All branches"
+                className="w-full"
+                value={shownBranchIds}
+                disabled={branches.length === 1}
+                optionFilterProp="label"
+                onChange={(ids) => {
+                  const next = normalizePick(ids, shownBranchIds);
+                  if (branchOpen) setBranchDraft(next);
+                  else applyBranches(next); // a tag removed with its x while closed
+                }}
+                onDropdownVisibleChange={(open) => {
+                  setBranchOpen(open);
+                  if (!open && branchDraft) applyBranches(branchDraft);
+                }}
+                options={[
+                  ...(branches.length > 1 ? [{ value: ALL, label: 'All branches' }] : []),
+                  ...branches.map((branch) => ({
+                  value: String(branch._id),
+                  label: `${branch.branchCode ? `${branch.branchCode} — ` : ''}${branch.name}`,
+                  })),
+                ]}
+              />
+            </div>
+            {isMultiBranch && activeBranch && (
+              <span className="pl-6 text-[10px] leading-tight text-gray-500 truncate" title="New entries are saved to this branch">
+                Viewing {isAllBranches ? 'all branches' : ` branches`} · new entries save to <b>{activeBranch.name}</b>
+              </span>
+            )}
+          </div>
         ) : (
           <span className="text-xs text-amber-700">Create or assign a business branch</span>
         )}
@@ -88,7 +158,12 @@ const Header = ({ onMenuToggle }) => {
         </button>}
 
         {/* User Info */}
-        <div className="flex items-center space-x-3">
+        <button
+          type="button"
+          onClick={() => navigate('/my-account')}
+          title="My account"
+          className="flex items-center space-x-3 rounded-lg px-2 py-1 bg-transparent border-0 cursor-pointer hover:bg-gray-100 transition-colors"
+        >
           <div className="hidden sm:block text-right">
             <p className="text-sm font-medium text-gray-800 leading-tight">
               {user?.name || 'User'}
@@ -102,7 +177,7 @@ const Header = ({ onMenuToggle }) => {
           <div className="flex items-center justify-center w-9 h-9 rounded-full bg-[#FF5F03] text-white font-semibold text-sm">
             {getInitial(user?.name)}
           </div>
-        </div>
+        </button>
       </div>
     </header>
   );

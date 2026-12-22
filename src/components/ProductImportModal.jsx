@@ -97,7 +97,7 @@ export default function ProductImportModal({ open, mode, categories = [], onClos
 
   const validRows = rows.filter(r => String(r.name ?? '').trim());
   const missingNameCount = rows.length - validRows.length;
-  const needsCategory = !category && validRows.some(r => !String(r.category ?? '').trim());
+  
 
   const fieldByKey = useMemo(() => Object.fromEntries(fields.map(f => [f.key, f])), [fields]);
   const hiddenFields = fields.filter(f => !visible.includes(f.key));
@@ -155,11 +155,6 @@ export default function ProductImportModal({ open, mode, categories = [], onClos
 
   // ── Step 3: save ───────────────────────────────────────────────────────────
   const handleSave = async () => {
-    // Explain instead of a silently disabled button: the sheet has no Category column.
-    if (needsCategory) {
-      setError('Select a Category at the top of the preview before saving. Your file has no Category column, so every product needs one (for example Floor Tiles or Wall Tiles).');
-      return;
-    }
     setSaving(true);
     setError('');
     try {
@@ -223,7 +218,7 @@ export default function ProductImportModal({ open, mode, categories = [], onClos
           <Upload.Dragger accept={accept} maxCount={1} showUploadList={false} beforeUpload={handleFile} disabled={parsing}>
             <p className="text-3xl text-blue-500"><InboxOutlined /></p>
             <p className="font-medium">{parsing ? 'Reading file...' : `Click or drag a ${isPdf ? 'PDF' : 'Excel / CSV'} file here`}</p>
-            <p className="text-xs text-gray-400">{isPdf ? '.pdf' : '.xlsx or .csv'}, up to 20 MB, first sheet only</p>
+            <p className="text-xs text-gray-400">{isPdf ? '.pdf' : '.xlsx or .csv'}, up to 60 MB, first sheet only</p>
           </Upload.Dragger>
         </>
       )}
@@ -231,22 +226,12 @@ export default function ProductImportModal({ open, mode, categories = [], onClos
       {step === 'preview' && (
         <>
           {warning && <Alert className="mb-3" type="warning" showIcon message={warning} />}
-          {needsCategory && (
-            <Alert
-              className="mb-3"
-              type="info"
-              showIcon
-              message="Step 1: choose the Category for these products"
-              description="Your file has no Category column. Pick one below (e.g. Floor Tiles) and it is applied to every row with an empty Category."
-            />
-          )}
           <div className="mb-3 flex flex-wrap gap-3 items-center">
-            <span className="text-sm font-medium">Category<span className="text-red-500"> *</span></span>
+            <span className="text-sm font-medium">Default category</span>
             <Select
               showSearch
               allowClear
-              status={needsCategory ? 'error' : undefined}
-              placeholder="Select category (e.g. Floor Tiles)"
+              placeholder="Optional (defaults to Tiles)"
               aria-label="Default category for rows with an empty Category"
               className="w-80"
               value={category}
@@ -283,7 +268,6 @@ export default function ProductImportModal({ open, mode, categories = [], onClos
                 <Tag>{ignoredHeaders.length} column{ignoredHeaders.length === 1 ? '' : 's'} ignored</Tag>
               </Tooltip>
             )}
-            {needsCategory && <span className="text-red-500">Select a default category, or fill the Category column for every row.</span>}
           </div>
 
           <Table

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Table, Button, Input, Select, Tag, Space, message, Row, Col, Card, Statistic, Modal, InputNumber, Divider } from 'antd';
-import { PlusOutlined, SearchOutlined, ReloadOutlined, EyeOutlined, CheckCircleOutlined, PrinterOutlined, FileTextOutlined } from '@ant-design/icons';
+import { PlusOutlined, SearchOutlined, ReloadOutlined, EyeOutlined, CheckCircleOutlined, CloseCircleOutlined, PrinterOutlined, FileTextOutlined } from '@ant-design/icons';
 import purchaseService from '../../services/purchaseService.js';
 import masterService from '../../services/masterService.js';
 import { createIdempotencyKey } from '../../config/api.js';
@@ -121,6 +121,32 @@ const SupplierInvoicePage = () => {
     } catch (err) { message.error(err.message); }
   };
 
+  const handleCancel = (record) => {
+    let reason = '';
+    Modal.confirm({
+      title: `Cancel supplier invoice ${record.invoiceRefNumber}?`,
+      content: (
+        <div>
+          <p className="mb-2 text-sm">The linked GRNs will be released so they can be invoiced again.</p>
+          <Input.TextArea rows={2} placeholder="Reason for cancelling" onChange={(e) => { reason = e.target.value; }} />
+        </div>
+      ),
+      okText: 'Cancel invoice',
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        if (!reason.trim()) { message.warning('Enter a reason'); throw new Error('reason required'); }
+        try {
+          const res = await purchaseService.cancelSupplierInvoice(record._id, { reason });
+          if (res.success) {
+            message.success(res.message);
+            const [, statsRes] = await Promise.all([fetchInvoices(), purchaseService.getSupplierInvoiceStats()]);
+            if (statsRes.success) setStats(statsRes.data);
+          }
+        } catch (err) { message.error(err.message); throw err; }
+      },
+    });
+  };
+
   const resetForm = () => {
     invoiceSubmissionKey.current = createIdempotencyKey();
     setSelectedSupplier(null); setSelectedGRNs([]); setAvailableGRNs([]);
@@ -144,6 +170,7 @@ const SupplierInvoicePage = () => {
       <Space size="small">
         <Button type="text" size="small" icon={<EyeOutlined />} className="text-blue-600" onClick={() => openView(r)} />
         {r.status === 'pending_verification' && <Button type="text" size="small" icon={<CheckCircleOutlined />} className="text-green-600" onClick={() => handleVerify(r._id)} />}
+            {['pending_verification', 'draft'].includes(r.status) && <Button type="text" size="small" danger icon={<CloseCircleOutlined />} title="Cancel invoice" onClick={() => handleCancel(r)} />}
       </Space>
     )},
   ];

@@ -1,3 +1,5 @@
+// Must load before antd: makes Modal.confirm, message, notification work on React 19.
+import '@ant-design/v5-patch-for-react-19';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';

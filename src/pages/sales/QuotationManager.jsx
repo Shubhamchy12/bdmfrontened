@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Table, Button, Input, Select, Tag, Space, message,
   Row, Col, Card, Statistic, Modal, InputNumber, Divider, Tooltip, Alert,
-  Collapse, DatePicker, Empty
+  Collapse, DatePicker, Empty, Dropdown
 } from 'antd';
 import {
   PlusOutlined, SearchOutlined, ReloadOutlined, EyeOutlined,
@@ -11,10 +11,11 @@ import {
   SwapOutlined, DeleteOutlined, PrinterOutlined, FileTextOutlined,
   SyncOutlined, WarningOutlined, StopOutlined, FilterOutlined, CalendarOutlined,
   HistoryOutlined, AuditOutlined, ShopOutlined, SafetyCertificateOutlined, UserOutlined,
-  LockOutlined, UnlockOutlined
+  LockOutlined, UnlockOutlined, MailOutlined, WhatsAppOutlined, EditOutlined
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import salesService from '../../services/salesService.js';
+import crmService from '../../services/crmService.js';
 import masterService from '../../services/masterService.js';
 import productService from '../../services/productService.js';
 import ProductSelectionModal from '../../components/ProductSelectionModal.jsx';
@@ -244,6 +245,9 @@ const QuotationManager = () => {
   // ?quotation=<id> opens that quotation's detail straight away, so converting a
   // dealer order request can hand the user directly to the result.
   const requestedQuotationId = searchParams.get('quotation');
+  // ?fromLead=<id> opens a new quotation pre-filled with that lead's customer.
+  const requestedLeadId = searchParams.get('fromLead');
+  const [leadPrefill, setLeadPrefill] = useState(null);
   const { confirm, alertModal } = useConfirm();
   const [quotations, setQuotations] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -272,6 +276,27 @@ const QuotationManager = () => {
   useEffect(() => {
     if (createFromRequest) setShowCreate(true);
   }, [createFromRequest, requestedDealerOrderRequest]);
+  useEffect(() => {
+    if (!requestedLeadId) return undefined;
+    let cancelled = false;
+    crmService.getLead(requestedLeadId)
+      .then((response) => {
+        const lead = response?.data;
+        if (cancelled || !lead) return;
+        if (lead.quotationNumber) message.info(`Lead ${lead.leadNumber} already has quotation ${lead.quotationNumber}. Creating another one.`);
+        setLeadPrefill({
+          leadId: lead._id,
+          leadNumber: lead.leadNumber,
+          name: lead.businessName ? `${lead.name} (${lead.businessName})` : lead.name,
+          phone: lead.phone || '',
+          email: lead.email || '',
+          address: [lead.address, lead.city, lead.pinCode].filter(Boolean).join(', '),
+        });
+        setShowCreate(true);
+      })
+      .catch(() => { if (!cancelled) message.error('That lead could not be opened.'); });
+    return () => { cancelled = true; };
+  }, [requestedLeadId]);
 
   // Deep link straight to one quotation's detail. Fetches by id rather than
   // waiting for the paginated list, so it works even when the quotation is not
@@ -291,8 +316,9 @@ const QuotationManager = () => {
 
   const closeCreate = useCallback(() => {
     setShowCreate(false);
-    if (requestedDealerOrderRequest) navigate('/sales-purchase/quotation-manager', { replace: true });
-  }, [navigate, requestedDealerOrderRequest]);
+    setLeadPrefill(null);
+    if (requestedDealerOrderRequest || requestedLeadId) navigate('/sales-purchase/quotation-manager', { replace: true });
+  }, [navigate, requestedDealerOrderRequest, requestedLeadId]);
 
   const loadStats = useCallback(async () => {
     const requestSeq = ++statsRequestSeq.current;
@@ -888,8 +914,13 @@ const QuotationManager = () => {
       <AuthoritativeQuotationModal
         open={showCreate}
         dealerOrderRequestId={createFromRequest ? requestedDealerOrderRequest : null}
+        leadPrefill={leadPrefill}
         onClose={closeCreate}
-        onSuccess={() => { fetchQuotations(); loadStats(); }}
+        onSuccess={(created) => {
+          fetchQuotations(); loadStats();
+          // From a lead: open the new quotation so it can be sent to the customer straight away.
+          if (leadPrefill && created?._id) setViewRecord(created);
+        }}
       />
 
       {/* View / Print Modal */}
@@ -1429,7 +1460,15 @@ export const LegacyCreateQuotationModal = ({ open, onClose, onSuccess }) => {
 // ═══════════════════════════════════════════════
 // VIEW / PRINT QUOTATION MODAL
 // ═══════════════════════════════════════════════
-const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, onConvert, onStatusChange, onQuotationUpdated, converting = false }) => {
+// Charges printed on a quotation. Only amounts above 0 appear, so an unused charge leaves no "₹0" line.
+const quotationCharges = (q) => [
+  ['Freight charges', q.freightCharges],
+  ['Loading charges', q.loadingCharges],
+  ['Installation charges', q.installationCharges],
+  ['Other charges', q.otherCharges],
+].filter(([, amount]) => finiteNumber(amount) > 0);
+
+export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, onConvert, onStatusChange, onQuotationUpdated, converting = false }) => {
   const [q, setQ] = useState(null);
   const [loading, setLoading] = useState(true);
   const [stockCheck, setStockCheck] = useState(null);   // live FIFO readiness
@@ -1444,6 +1483,12 @@ const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, onConver
   const detailPollGeneration = useRef(0);
   const detailPollInFlight = useRef(false);
   const printRef = useRef(null);
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [emailTo, setEmailTo] = useState('');
+  const [emailNote, setEmailNote] = useState('');
+  const [emailSending, setEmailSending] = useState(false);
+  // A fixed copy of the quotation for the edit form, so background refreshes do not reset it.
+  const [editSnapshot, setEditSnapshot] = useState(null);
 
   const loadQuotation = useCallback(async ({ showLoading = false } = {}) => {
     const requestSeq = ++detailRequestSeq.current;
@@ -1615,6 +1660,68 @@ const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, onConver
   const stockReady = qStockSt === 'ready';
   const canConvert = ['approved', 'accepted'].includes(q.status) && !isExpired && q.conversionState !== 'full';
   const canEditValidity = !['converted', 'cancelled', 'expired'].includes(q.status) && q.conversionState !== 'full';
+  // Products, quantities and discounts can be changed until the quotation is sent.
+  const canEditItems = ['draft', 'pending_approval'].includes(q.status) && !q.sourceDealerOrderRequest;
+  // Sending to the customer: allowed for a quotation that is a real offer (not awaiting approval).
+  const canShare = ['draft', 'approved', 'sent', 'accepted'].includes(q.status) && !isExpired;
+  const customerPhone = q.customerPhone || q.dealer?.mobile || q.dealer?.phone || '';
+  const openEmail = () => {
+    setEmailTo(q.customerEmail || q.dealer?.email || '');
+    setEmailNote('');
+    setEmailOpen(true);
+  };
+  const sendEmail = async () => {
+    const to = emailTo.trim();
+    if (!/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i.test(to)) { message.error('Enter a valid email address'); return; }
+    setEmailSending(true);
+    try {
+      const response = await salesService.sendQuotationEmail(q._id, { to, message: emailNote.trim() });
+      message.success(response.message || 'Quotation emailed');
+      setEmailOpen(false);
+      await loadQuotation();
+      onQuotationUpdated?.();
+    } catch (error) {
+      message.error(error.message || 'Could not send the email');
+    } finally {
+      setEmailSending(false);
+    }
+  };
+  // WhatsApp: opens WhatsApp (web or app) with the quotation written out, ready to send.
+  const shareOnWhatsApp = () => {
+    const digits = String(customerPhone).replace(/\D/g, '');
+    const number = digits.length === 10 ? `91${digits}` : digits.replace(/^0+/, '');
+    const lines = (q.items || []).map((item, i) => (
+      `${i + 1}. ${item.productName}${item.productCode ? ` (${item.productCode})` : ''} - ${formatNumber(item.quantity)} ${item.unit || ''} x ${formatMoney(item.rate)} = ${formatMoney(item.totalAmount)}`
+    ));
+    const shown = lines.slice(0, 40);
+    if (lines.length > shown.length) shown.push(`...and ${lines.length - shown.length} more item(s). Full quotation available on request.`);
+    const text = [
+      `Dear ${q.dealerName || q.customerName || 'Customer'},`,
+      '',
+      `*Quotation ${q.quotationNumber}* from BDM Tiles`,
+      `Date: ${formatCalendarDate(q.quotationDate)} | Valid until: ${formatCalendarDate(q.validUntil)}`,
+      '',
+      ...shown,
+      '',
+      `*Grand total: ${formatMoney(q.grandTotal)}*`,
+      q.termsAndConditions ? `\nTerms: ${q.termsAndConditions}` : '',
+      '',
+      'Please reply to confirm your order.',
+    ].join('\n');
+    const url = `https://wa.me/${number.length >= 10 ? number : ''}?text=${encodeURIComponent(text)}`;
+    const win = window.open(url, '_blank', 'noopener');
+    if (!win) { message.error('Allow pop-ups to open WhatsApp.'); return; }
+    if (!number) message.info('No customer phone on this quotation. Pick the contact in WhatsApp.');
+    if (['draft', 'approved'].includes(q.status) && q.conversionState !== 'partial') {
+      Modal.confirm({
+        title: 'Did you send it on WhatsApp?',
+        content: 'Mark this quotation as Sent so it moves to the next step (customer approval).',
+        okText: 'Mark as Sent',
+        cancelText: 'Not yet',
+        onOk: () => onStatusChange(q._id, 'sent'),
+      });
+    }
+  };
   const validityCountdown = isExpired
     ? `Expired ${Math.abs(finiteNumber(q.expiresInDays))} day${Math.abs(finiteNumber(q.expiresInDays)) === 1 ? '' : 's'} ago`
     : q.expiresInDays == null
@@ -1666,6 +1773,21 @@ const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, onConver
           </div>
           <Space wrap size="small">
             <Button icon={<PrinterOutlined />} onClick={handlePrint}>Print PDF</Button>
+            {canEditItems && <Button icon={<EditOutlined />} onClick={() => setEditSnapshot(q)}>Edit</Button>}
+            {canShare && (
+              <Dropdown
+                trigger={['click']}
+                menu={{
+                  items: [
+                    { key: 'email', icon: <MailOutlined />, label: 'Send by Email' },
+                    { key: 'whatsapp', icon: <WhatsAppOutlined style={{ color: '#16a34a' }} />, label: 'Send on WhatsApp' },
+                  ],
+                  onClick: ({ key }) => (key === 'email' ? openEmail() : shareOnWhatsApp()),
+                }}
+              >
+                <Button type="primary" icon={<SendOutlined />}>Send</Button>
+              </Dropdown>
+            )}
             {canEditValidity && <Button icon={<CalendarOutlined />} onClick={openValidityEditor}>Edit Validity</Button>}
 
             {/* draft → Send */}
@@ -1740,6 +1862,38 @@ const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, onConver
 
             <Button onClick={onClose}>Close</Button>
           </Space>
+          {editSnapshot && (
+            <AuthoritativeQuotationModal
+              open
+              editQuotation={editSnapshot}
+              onClose={() => setEditSnapshot(null)}
+              onSuccess={async () => { await loadQuotation(); onQuotationUpdated?.(); }}
+            />
+          )}
+          <Modal
+            open={emailOpen}
+            title={`Email quotation ${q.quotationNumber}`}
+            okText="Send email"
+            confirmLoading={emailSending}
+            onOk={sendEmail}
+            onCancel={() => setEmailOpen(false)}
+            destroyOnHidden
+          >
+            <div className="space-y-3">
+              <div>
+                <div className="mb-1 text-xs text-gray-500">Customer email *</div>
+                <Input type="email" value={emailTo} onChange={(e) => setEmailTo(e.target.value)} placeholder="customer@example.com" autoFocus />
+              </div>
+              <div>
+                <div className="mb-1 text-xs text-gray-500">Message (optional)</div>
+                <Input.TextArea rows={3} value={emailNote} onChange={(e) => setEmailNote(e.target.value)} placeholder="A short note shown above the quotation" maxLength={2000} />
+              </div>
+              <div className="text-xs text-gray-500">
+                The customer receives the full quotation (products, rates, GST and total).
+                {['draft', 'approved'].includes(q.status) ? ' The quotation is marked as Sent.' : ''}
+              </div>
+            </div>
+          </Modal>
         </div>
       }>
       {/* Explicit Inner Scroll Container */}
@@ -2021,10 +2175,8 @@ const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, onConver
                 <div className="flex justify-between text-slate-600"><span>Scheme discount</span><span className="font-medium text-emerald-600">-{formatMoney(q.totalSchemeDiscount)}</span></div>
                 <div className="flex justify-between text-slate-600"><span>GST / Tax</span><span className="font-medium text-slate-800">{formatMoney(q.totalTax)}</span></div>
                 <Divider className="my-1.5 border-slate-200" />
-                <div className="flex justify-between text-slate-600"><span>Freight charges</span><span>{formatMoney(q.freightCharges)}</span></div>
-                <div className="flex justify-between text-slate-600"><span>Loading charges</span><span>{formatMoney(q.loadingCharges)}</span></div>
-                <div className="flex justify-between text-slate-600"><span>Installation charges</span><span>{formatMoney(q.installationCharges)}</span></div>
-                <div className="flex justify-between text-slate-600"><span>Other charges</span><span>{formatMoney(q.otherCharges)}</span></div>
+                {/* A charge of 0 is not shown. */}
+                {quotationCharges(q).map(([label, amount]) => <div key={label} className="flex justify-between text-slate-600"><span>{label}</span><span>{formatMoney(amount)}</span></div>)}
                 {finiteNumber(q.roundOff) !== 0 && <div className="flex justify-between text-slate-600"><span>Round-off</span><span>{formatMoney(q.roundOff)}</span></div>}
                 <Divider className="my-1.5 border-slate-200" />
                 <div className="flex justify-between rounded-lg bg-blue-50 border border-blue-100 p-3 text-sm font-bold text-blue-800">
@@ -2127,7 +2279,7 @@ const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, onConver
           <div className="totals">
             <div className="row"><span>Subtotal</span><span>{formatMoney(q.subtotal)}</span></div>
             <div className="row"><span>GST</span><span>{formatMoney(q.totalTax)}</span></div>
-            {finiteNumber(q.freightCharges) > 0 && <div className="row"><span>Freight</span><span>{formatMoney(q.freightCharges)}</span></div>}
+            {quotationCharges(q).map(([label, amount]) => <div key={label} className="row"><span>{label}</span><span>{formatMoney(amount)}</span></div>)}
             <div className="row grand"><span>Grand Total</span><span>{formatMoney(q.grandTotal)}</span></div>
           </div>
           {q.termsAndConditions && <div className="terms"><strong>Terms &amp; Conditions:</strong> {q.termsAndConditions}</div>}

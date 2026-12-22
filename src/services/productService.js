@@ -24,6 +24,14 @@ const productService = {
   },
   saveImportRows: (payload) => api.post('/products/import/save', payload, { timeout: 600000 }),
 
+  // Catalogue PDF -> images for existing products (match by name, then apply).
+  matchCatalogueImages: (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return api.post('/products/catalogue-images/match', formData, { timeout: 300000 });
+  },
+  applyCatalogueImages: (payload) => api.post('/products/catalogue-images/apply', payload, { timeout: 300000 }),
+
   // Bulk price update — brand/category/product-wise
   bulkPriceUpdate: (data) => api.post('/products/bulk-price-update', data),
 };

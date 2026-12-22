@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, Card, DatePicker, Empty, Form, Input, Modal, Select, Spin, Tag, message } from 'antd';
 import { EnvironmentOutlined, PhoneOutlined, ReloadOutlined, WhatsAppOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -20,6 +20,8 @@ const SELeadApp = () => {
   const { hasPermission, activeBranchId } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const deepLinkId = searchParams.get('lead');
+  const navigate = useNavigate();
+  const canQuote = hasPermission('quotation.management');
   const [inbox, setInbox] = useState({ pendingAcceptance: [], active: [], total: 0 });
   const [availability, setAvailability] = useState({ status: 'offline', reason: '' });
   const [selected, setSelected] = useState(null);
@@ -171,7 +173,13 @@ const SELeadApp = () => {
                 <Button size="small" icon={<EnvironmentOutlined />} href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(lead.city || lead.name)}`} target="_blank" />
                 {canFollowup && <Button size="small" onClick={() => setFollowupLead(lead)}>Follow-up</Button>}
                 {canFollowup && <Button size="small" onClick={() => setVisitLead(lead)}>Visit</Button>}
+                {canQuote && (
+                  <Button size="small" type="primary" ghost onClick={() => navigate(`/sales-purchase/quotation-manager?fromLead=${lead._id}`)}>
+                    {lead.quotationNumber ? 'New quotation' : 'Quotation'}
+                  </Button>
+                )}
               </div>
+              {lead.quotationNumber && <div className="text-xs text-green-700 mt-2">Quotation {lead.quotationNumber}</div>}
             </Card>
           ))}
           {!inbox.active?.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No active leads" />}

@@ -58,6 +58,12 @@ const masterService = {
   createBranch: (data) => api.post('/masters/branches', data),
   updateBranch: (id, data) => api.put(`/masters/branches/${id}`, data),
   deleteBranch: (id) => api.delete(`/masters/branches/${id}`),
+  // Companies (legal entities)
+  getCompanies: (params) => api.get('/masters/companies', { params }),
+  getCompany: (id) => api.get(`/masters/companies/${id}`),
+  createCompany: (data) => api.post('/masters/companies', data),
+  updateCompany: (id, data) => api.put(`/masters/companies/${id}`, data),
+  deleteCompany: (id) => api.delete(`/masters/companies/${id}`),
   getBranchSettings: (id) => api.get(`/masters/branches/${id}/settings`),
   updateBranchSettings: (id, data) => api.put(`/masters/branches/${id}/settings`, data),
 

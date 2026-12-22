@@ -100,7 +100,11 @@ const salesService = {
   getSupplierInvoicesForPayment: (supplierId) => api.get(`/payments/supplier-invoices/${supplierId}`),
   // Quotations
   getQuotations: (params) => api.get('/quotations', { params }),
+  // Email the quotation to the customer (marks a draft / approved quotation as sent).
+  sendQuotationEmail: (id, data) => api.post(`/quotations/${id}/send-email`, data),
   getQuotation: (id) => api.get(`/quotations/${id}`),
+  // Freight for a delivery location: { pincode?, address?, city? } -> { found, amount, matchedBy, pincode, area, city, message }
+  estimateFreight: (params) => api.get('/quotations/freight-estimate', { params }),
   getQuotationProducts: (params) => api.get('/quotations/product-browser', { params }),
   createQuotation: (data) => api.post('/quotations', data),
   updateQuotation: (id, data) => api.put(`/quotations/${id}`, data),

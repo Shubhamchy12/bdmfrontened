@@ -60,7 +60,8 @@ const FollowUpManager = () => {
     if (!followupForm.outcome) { message.error('Select outcome'); return; }
     setFollowupLoading(true);
     try {
-      const res = await crmService.addFollowup(followupModal._id, followupForm);
+      const { nextDate, ...rest } = followupForm;
+      const res = await crmService.addFollowup(followupModal._id, { ...rest, nextFollowupDate: nextDate || undefined });
       if (res.success) {
         message.success('Follow-up logged');
         setFollowupModal(null);

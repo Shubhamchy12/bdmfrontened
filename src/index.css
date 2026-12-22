@@ -21,6 +21,129 @@
   overflow: auto !important;
 }
 
+.dashboard-page {
+  max-width: 1760px;
+  margin: 0 auto;
+}
+
+.dashboard-hero {
+  min-height: 0;
+  box-shadow: 0 8px 22px rgba(15, 43, 91, 0.12);
+}
+
+.dashboard-hero h1 {
+  letter-spacing: -0.025em;
+}
+
+.dashboard-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 12px;
+}
+
+.dashboard-section-heading h2 {
+  margin: 0;
+  color: #172b4d;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.dashboard-section-heading p {
+  margin: 3px 0 0;
+  color: #8993a4;
+  font-size: 12px;
+}
+
+.dashboard-section-heading > span {
+  padding: 5px 10px;
+  border: 1px solid #e6eaf0;
+  border-radius: 999px;
+  background: #fff;
+  color: #667085;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dashboard-page .ant-card {
+  border-color: #e9edf3;
+  box-shadow: 0 2px 10px rgba(15, 43, 91, 0.035);
+}
+
+.dashboard-page .ant-card-head {
+  min-height: 46px;
+  border-bottom-color: #f0f2f5;
+}
+
+.dashboard-page .ant-card-head-title {
+  padding: 12px 0;
+  color: #243b5a;
+  font-size: 13px;
+}
+
+.kpi-tile {
+  border: 1px solid #e9edf3;
+  border-top: 3px solid var(--kpi-accent);
+  box-shadow: 0 4px 14px rgba(15, 43, 91, 0.06);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.kpi-tile--link {
+  cursor: pointer;
+}
+.kpi-tile--link:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(15, 43, 91, 0.1);
+}.dashboard-compact .ant-table-small .ant-table-thead > tr > th,
+.dashboard-compact .ant-table-small .ant-table-tbody > tr > td {
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.dashboard-compact .ant-card-head-title {
+  padding: 8px 0;
+}
+.dashboard-compact .ant-empty-normal {
+  margin: 8px 0;
+}
+.dashboard-panel .ant-card-body {
+  padding: 14px 16px;
+}
+
+.dashboard-page .ant-tabs-nav {
+  margin-bottom: 14px;
+}
+
+.dashboard-page .ant-tabs-tab {
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.dashboard-page .ant-tabs-ink-bar {
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+}
+
+.dashboard-page .ant-table-wrapper {
+  overflow: hidden;
+  border: 1px solid #edf0f4;
+  border-radius: 8px;
+}
+
+@media (max-width: 640px) {
+  .dashboard-hero {
+    padding: 18px !important;
+  }
+
+  .dashboard-section-heading h2 {
+    font-size: 15px;
+  }
+
+  .dashboard-section-heading > span {
+    display: none;
+  }
+}
+
 /* antd renders message and notification into containers appended to <body>, and their
    default z-index (1010) sits barely above a Modal's (1000). An error raised by an
    action INSIDE an open modal could therefore be painted underneath it — the user saw
@@ -30,3 +153,162 @@
 .ant-notification {
   z-index: 4000 !important;
 }
+/* ── App-wide "box and line" look ───────────────────────────────────────────
+   Every data table gets an outer box, column lines and row lines, a firmer
+   header and light striping, so rows and columns are easy to follow. Detail
+   lists (Descriptions) and cards get a clear box. Only Ant Design components
+   are touched; hand-built print layouts (invoices, labels) are left alone. */
+.ant-table-wrapper .ant-table {
+  border: 1px solid #e3e8ef;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.ant-table-wrapper .ant-table-container {
+  border-inline-start: 0 !important;
+  border-top: 0 !important;
+}
+.ant-table-wrapper .ant-table-thead > tr > th {
+  background: #f1f5f9;
+  color: #1e293b;
+  font-weight: 600;
+  border-bottom: 1px solid #dbe2ea;
+  border-inline-end: 1px solid #e3e8ef;
+}
+.ant-table-wrapper .ant-table-thead > tr > th::before {
+  display: none; /* the faint header divider is replaced by a full column line */
+}
+.ant-table-wrapper .ant-table-tbody > tr > td {
+  border-bottom: 1px solid #edf1f5;
+  border-inline-end: 1px solid #edf1f5;
+}
+.ant-table-wrapper .ant-table-thead > tr > th:last-child,
+.ant-table-wrapper .ant-table-tbody > tr > td:last-child,
+.ant-table-wrapper .ant-table-summary > tr > td:last-child {
+  border-inline-end: 0;
+}
+.ant-table-wrapper .ant-table-tbody > tr:last-child > td {
+  border-bottom: 0;
+}
+/* Striping. Fixed columns need a solid colour so scrolled content stays hidden. */
+.ant-table-wrapper .ant-table-tbody > tr.ant-table-row:nth-child(even) > td {
+  background: #fafbfd;
+}
+.ant-table-wrapper .ant-table-tbody > tr.ant-table-row:hover > td,
+.ant-table-wrapper .ant-table-tbody > tr.ant-table-row:hover > td.ant-table-cell-fixed-left,
+.ant-table-wrapper .ant-table-tbody > tr.ant-table-row:hover > td.ant-table-cell-fixed-right {
+  background: #fff7f0;
+}
+.ant-table-wrapper .ant-table-tbody > tr.ant-table-row-selected > td {
+  background: #fff1e6;
+}
+.ant-table-wrapper .ant-table-summary > tr > td {
+  background: #f8fafc;
+  font-weight: 600;
+  border-top: 1px solid #dbe2ea;
+  border-inline-end: 1px solid #edf1f5;
+}
+.ant-table-wrapper .ant-table-footer {
+  border-top: 1px solid #e3e8ef;
+}
+
+/* Detail lists: plain (unbordered) ones get a box and row lines. */
+.ant-descriptions:not(.ant-descriptions-bordered) .ant-descriptions-view {
+  border: 1px solid #e3e8ef;
+  border-radius: 8px;
+  padding: 10px 14px 0;
+  background: #fff;
+}
+.ant-descriptions:not(.ant-descriptions-bordered) .ant-descriptions-row > td,
+.ant-descriptions:not(.ant-descriptions-bordered) .ant-descriptions-row > th {
+  padding-bottom: 10px;
+}
+.ant-descriptions:not(.ant-descriptions-bordered) .ant-descriptions-row:not(:last-child) {
+  border-bottom: 1px dashed #e8edf3;
+}
+.ant-descriptions:not(.ant-descriptions-bordered) .ant-descriptions-row:not(:first-child) > td,
+.ant-descriptions:not(.ant-descriptions-bordered) .ant-descriptions-row:not(:first-child) > th {
+  padding-top: 10px;
+}
+.ant-descriptions-bordered .ant-descriptions-view {
+  border-color: #e3e8ef;
+}
+.ant-descriptions-bordered .ant-descriptions-item-label {
+  background: #f1f5f9;
+  color: #334155;
+  font-weight: 600;
+}
+
+/* Cards: a visible outline and a header line. */
+.ant-card:not(.ant-card-borderless) {
+  border-color: #e3e8ef;
+  box-shadow: 0 1px 3px rgba(15, 43, 91, 0.05);
+}
+.ant-card .ant-card-head {
+  border-bottom: 1px solid #e3e8ef;
+}
+/* ── Dark grid lines (overrides the light lines above) ───────────────────────
+   Owner asked for clearly visible dark lines on every data box. Outer box and
+   header line are near-black; inner cell lines are dark grey so text stays
+   readable. Screen only: printed documents open in their own window and keep
+   their own styling. Change --grid-* here to adjust everywhere at once. */
+:root {
+  --grid-outer: #1f2937;
+  --grid-line: #4b5563;
+  --grid-head-bg: #e5e7eb;
+}
+@media screen {
+  .ant-table-wrapper .ant-table {
+    border: 1px solid var(--grid-outer);
+  }
+  .ant-table-wrapper .ant-table-thead > tr > th {
+    background: var(--grid-head-bg);
+    color: #111827;
+    border-bottom: 1px solid var(--grid-outer);
+    border-inline-end: 1px solid var(--grid-line);
+  }
+  .ant-table-wrapper .ant-table-tbody > tr > td,
+  .ant-table-wrapper .ant-table-summary > tr > td {
+    border-bottom: 1px solid var(--grid-line);
+    border-inline-end: 1px solid var(--grid-line);
+  }
+  .ant-table-wrapper .ant-table-summary > tr > td {
+    border-top: 1px solid var(--grid-outer);
+  }
+  .ant-table-wrapper .ant-table-footer {
+    border-top: 1px solid var(--grid-outer);
+  }
+  /* Hand-built tables on screens (not antd, not date pickers). */
+  #root table:not(.ant-picker-content):not(.ant-table table):not(.ant-descriptions table) {
+    border-collapse: collapse;
+    border: 1px solid var(--grid-outer);
+  }
+  #root table:not(.ant-picker-content):not(.ant-table table):not(.ant-descriptions table) :is(th, td) {
+    border: 1px solid var(--grid-line);
+  }
+  #root table:not(.ant-picker-content):not(.ant-table table):not(.ant-descriptions table) th {
+    background: var(--grid-head-bg);
+    color: #111827;
+  }
+  /* Detail lists and cards: dark outline. */
+  .ant-descriptions:not(.ant-descriptions-bordered) .ant-descriptions-view,
+  .ant-descriptions-bordered .ant-descriptions-view {
+    border: 1px solid var(--grid-outer);
+  }
+  .ant-descriptions-bordered .ant-descriptions-row,
+  .ant-descriptions-bordered .ant-descriptions-item-label,
+  .ant-descriptions-bordered .ant-descriptions-item-content {
+    border-color: var(--grid-line) !important;
+  }
+  .ant-descriptions:not(.ant-descriptions-bordered) .ant-descriptions-row:not(:last-child) {
+    border-bottom: 1px solid var(--grid-line);
+  }
+  .ant-card:not(.ant-card-borderless) {
+    border-color: var(--grid-outer);
+  }
+  .ant-card .ant-card-head {
+    border-bottom-color: var(--grid-outer);
+  }
+}
+/* Sales Executive field maps (Leaflet / OpenStreetMap) */
+.field-map-badge { background: transparent; border: none; }
+.leaflet-tooltip.field-leg-label { font-size: 11px; font-weight: 600; padding: 1px 5px; color: #c2410c; border-color: #fed7aa; }

@@ -29,9 +29,14 @@ const METRIC_FALLBACK = [
   { value: 'orders', label: 'Order Count', unit: 'count' },
   { value: 'visits', label: 'Dealer Visits', unit: 'count' },
   { value: 'collections', label: 'Collections', unit: 'currency' },
+  { value: 'leads', label: 'Leads Generated', unit: 'count' },
+  { value: 'quotations', label: 'Quotations Created', unit: 'count' },
 ];
 
+// Daily and weekly targets repeat inside the date range (the value applies to each day/week).
 const PERIODS = [
+  { value: 'daily', label: 'Daily (each day)' },
+  { value: 'weekly', label: 'Weekly (each Mon-Sun)' },
   { value: 'monthly', label: 'Monthly' },
   { value: 'quarterly', label: 'Quarterly' },
   { value: 'half_yearly', label: 'Half Yearly' },

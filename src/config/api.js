@@ -38,7 +38,7 @@ const FALLBACK_MESSAGES = {
 };
 
 // Certain paths are handled locally (e.g. login shows its own error), skip the global toast.
-const SILENT_PATHS = ['/auth/login', '/auth/refresh-token', '/auth/forgot-password', '/auth/reset-password'];
+const SILENT_PATHS = ['/auth/login', '/auth/logout', '/auth/register', '/auth/signup-roles', '/auth/refresh-token', '/auth/forgot-password', '/auth/reset-password'];
 
 let lastNotificationKey = '';
 let lastNotificationTime = 0;
@@ -119,6 +119,7 @@ const clearStoredAuth = () => {
   localStorage.removeItem('bdmtiles_token');
   localStorage.removeItem('bdmtiles_user');
   localStorage.removeItem('bdmtiles_active_branch');
+  localStorage.removeItem('bdmtiles_view_branches');
 };
 
 const refreshClient = axios.create({
@@ -161,6 +162,8 @@ api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('bdmtiles_token');
     const activeBranchId = localStorage.getItem('bdmtiles_active_branch');
+    // Several branches picked in the header: send them all (first = working branch).
+    const viewBranches = localStorage.getItem('bdmtiles_view_branches') || '';
     if (config.data instanceof FormData) {
       config.headers?.delete?.('Content-Type');
       delete config.headers?.['Content-Type'];
@@ -171,7 +174,18 @@ api.interceptors.request.use(
     const url = String(config.url || '');
     const isBranchless = url.startsWith('/auth/') || url.startsWith('/web-management');
     if (activeBranchId && !isBranchless) {
-      config.headers['X-Branch-Id'] = activeBranchId;
+      // Reads may span branches; a write always goes to the one working branch.
+      const isWrite = !['get', 'head', 'options'].includes(String(config.method || 'get').toLowerCase());
+      if (isWrite) {
+        config.headers['X-Branch-Id'] = activeBranchId;
+      } else if (viewBranches === 'all') {
+        config.headers['X-Branch-Id'] = 'all';
+        // Companies narrow "All branches" to their own branches.
+        const companies = localStorage.getItem('bdmtiles_active_company');
+        if (companies) config.headers['X-Company-Id'] = companies;
+      } else {
+        config.headers['X-Branch-Id'] = viewBranches.includes(',') ? viewBranches : activeBranchId;
+      }
     }
     return config;
   },
@@ -211,7 +225,11 @@ api.interceptors.response.use(
 
     // Show a user-facing notification for every API error so the user always
     // sees what went wrong, regardless of which page/modal they're on.
-    if (error.code === 'ERR_NETWORK' || error.message === 'Network Error') {
+    // `silent: true` on a request opts out: background calls (GPS pings, polling) report
+    // their state in the page itself instead of raising a toast every few seconds.
+    if (config.silent) {
+      // no toast
+    } else if (error.code === 'ERR_NETWORK' || error.message === 'Network Error') {
       showGlobalError(0, 'Cannot reach the server. Check your internet connection and try again.', config.url);
     } else {
       showGlobalError(status, error.message, config.url);
