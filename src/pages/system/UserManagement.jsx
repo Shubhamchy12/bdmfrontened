@@ -322,9 +322,16 @@ const UserManagement = () => {
       setRoleSaving(false);
     }
   };
-  const branchesForCompanies = (companyIds = []) => branches.filter((branch) => (
-    (branch.companies || []).some((company) => companyIds.includes(company?._id || company))
-  ));
+  // A branch linked to companies is offered only under those companies. A branch with
+  // no company linked yet (Branch Master → Companies) is offered under every company,
+  // otherwise it could never be assigned to anyone.
+  const branchesForCompanies = (companyIds = []) => branches.filter((branch) => {
+    // No companies set up at all: there is nothing to pick first, so offer every branch.
+    if (!companies.length) return true;
+    const linked = branch.companies || [];
+    if (!linked.length) return companyIds.length > 0;
+    return linked.some((company) => companyIds.includes(company?._id || company));
+  });
 
   const handleCompanyChange = (selectedCompanies) => {
     const allowed = new Set(branchesForCompanies(selectedCompanies).map((branch) => branch._id));
@@ -997,8 +1004,8 @@ const UserManagement = () => {
                       mode="multiple"
                       showSearch
                       optionFilterProp="label"
-                      disabled={!selectedCompanies.length}
-                      placeholder={selectedCompanies.length ? 'Select branches' : 'Select a company first'}
+                      disabled={companies.length > 0 && !selectedCompanies.length}
+                      placeholder={companies.length > 0 && !selectedCompanies.length ? 'Select a company first' : 'Select branches'}
                       notFoundContent="No branches are linked to the selected company"
                       options={availableBranches.map(toOption)}
                       onChange={(selected) => {

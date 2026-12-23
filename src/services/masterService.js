@@ -60,6 +60,8 @@ const masterService = {
   deleteBranch: (id) => api.delete(`/masters/branches/${id}`),
   // Companies (legal entities)
   getCompanies: (params) => api.get('/masters/companies', { params }),
+  // Active companies only; open to any signed-in user (no company.master needed).
+  getCompanyLookup: () => api.get('/masters/companies/lookup'),
   getCompany: (id) => api.get(`/masters/companies/${id}`),
   createCompany: (data) => api.post('/masters/companies', data),
   updateCompany: (id, data) => api.put(`/masters/companies/${id}`, data),

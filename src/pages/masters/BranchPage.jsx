@@ -35,6 +35,15 @@ const BranchPage = () => {
   const [viewRecord, setViewRecord] = useState(null);
   const [open, setOpen] = useState(false);
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20, total: 0 });
+  const [companies, setCompanies] = useState([]);
+
+  // Companies that operate from a branch. User Management only offers a branch for
+  // the companies linked here, so a branch with no company is easy to miss there.
+  useEffect(() => {
+    masterService.getCompanyLookup()
+      .then((response) => setCompanies(response.data || []))
+      .catch((error) => message.error(error.message || 'Failed to load companies'));
+  }, []);
 
   const load = useCallback(async (page = 1, pageSize = 20) => {
     setLoading(true);
@@ -71,6 +80,7 @@ const BranchPage = () => {
       form.setFieldsValue({
         ...initialValues,
         ...branch,
+        companies: (branch.companies || []).map((company) => company?._id || company),
         fiscalYearStartMonth: branch.settings?.fiscalYearStartMonth || 4,
         timezone: branch.settings?.timezone || 'Asia/Kolkata',
         invoiceTerms: branch.settings?.invoiceTerms || '',
@@ -136,6 +146,13 @@ const BranchPage = () => {
     { title: 'Legal Name', dataIndex: 'legalName', render: (value) => value || '—' },
     { title: 'Location', render: (_, record) => [record.city, record.state].filter(Boolean).join(', ') || '—' },
     { title: 'GSTIN', dataIndex: 'gstin', render: (value) => value || '—' },
+    {
+      title: 'Companies',
+      dataIndex: 'companies',
+      render: (value) => (value?.length
+        ? value.map((company) => <Tag key={company._id || company}>{company.tradeName || company.legalName || company}</Tag>)
+        : <span className="text-gray-400">Not linked</span>),
+    },
     {
       title: 'Status', dataIndex: 'status', width: 100,
       render: (value) => <Tag color={value === 'active' ? 'green' : 'default'}>{value?.toUpperCase()}</Tag>,
@@ -248,6 +265,23 @@ const BranchPage = () => {
             <Col span={16}><Form.Item name="legalName" label="Legal / Seller Name"><Input /></Form.Item></Col>
             <Col span={8}><Form.Item name="status" label="Status"><Select options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }]} /></Form.Item></Col>
           </Row>
+          <Form.Item
+            name="companies"
+            label="Companies"
+            extra="Companies that operate from this branch. Users can be assigned this branch only under these companies."
+          >
+            <Select
+              mode="multiple"
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="Select companies"
+              options={companies.map((company) => ({
+                value: company._id,
+                label: company.tradeName ? `${company.legalName} (${company.tradeName})` : company.legalName,
+              }))}
+            />
+          </Form.Item>
           <Row gutter={16}>
             <Col span={12}><Form.Item name="gstin" label="GSTIN"><Input maxLength={15} /></Form.Item></Col>
             <Col span={12}><Form.Item name="pan" label="PAN"><Input maxLength={10} /></Form.Item></Col>
