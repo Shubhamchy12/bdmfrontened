@@ -33,6 +33,8 @@ const financeService = {
 
   // Bank Accounts
   getBankAccounts: () => api.get('/vouchers/bank-accounts/list'),
+  // Bank balances + cash in hand, for the dashboard Amount box.
+  getBalanceSummary: () => api.get('/vouchers/balances/summary'),
   createBankAccount: (data) => api.post('/vouchers/bank-accounts', data),
   updateBankAccount: (id, data) => api.put(`/vouchers/bank-accounts/${id}`, data),
 

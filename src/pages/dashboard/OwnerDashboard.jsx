@@ -18,6 +18,7 @@ import {
 } from 'antd';
 import dayjs from 'dayjs';
 import {
+  BankOutlined,
   BarChartOutlined,
   CalendarOutlined,
   CheckSquareOutlined,
@@ -38,6 +39,7 @@ import { useNavigate } from 'react-router-dom';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useAuth } from '../../context/AuthContext.jsx';
 import reportService from '../../services/reportService.js';
+import financeService from '../../services/financeService.js';
 import CompanyComparison from './CompanyComparison.jsx';
 
 // Dashboard palette. Navy and orange are the two primaries; red (URGENT) is
@@ -241,6 +243,13 @@ const SummaryTile = ({ label, value, currency = false, accent, icon, note, onCli
     </div>
   </Col>
 );
+// Purchase and Amount boxes, added later. They are switched on once for users who
+// already saved a field choice, so the new boxes appear without a Reset.
+const NEW_DASHBOARD_FIELDS = [
+  'purchase.today', 'purchase.month', 'purchase.pendingPo', 'purchase.supplierDue',
+  'amount.bank1', 'amount.bank2', 'amount.cash', 'amount.total',
+];
+const NEW_FIELDS_FLAG = 'purchase-amount-v1';
 // Fields shown on first visit (and after Reset). Users change this with the field picker.
 const DEFAULT_DASHBOARD_FIELDS = [
   'sales.today', 'sales.month', 'sales.pending',
@@ -249,6 +258,7 @@ const DEFAULT_DASHBOARD_FIELDS = [
   'inventory.value', 'inventory.low', 'inventory.out',
   'warehouse.ready', 'warehouse.delivered',
   'crm.followups', 'crm.overdue',
+  ...NEW_DASHBOARD_FIELDS,
 ];
 
 const OwnerDashboard = () => {
@@ -266,7 +276,9 @@ const OwnerDashboard = () => {
   const [selectedFields, setSelectedFields] = useState(() => {
     try {
       const saved = JSON.parse(window.localStorage.getItem(fieldStorageKey));
-      return Array.isArray(saved) ? saved : DEFAULT_DASHBOARD_FIELDS;
+      if (!Array.isArray(saved)) return DEFAULT_DASHBOARD_FIELDS;
+      const seenNew = window.localStorage.getItem(`${fieldStorageKey}.${NEW_FIELDS_FLAG}`);
+      return seenNew ? saved : [...new Set([...saved, ...NEW_DASHBOARD_FIELDS])];
     } catch {
       return DEFAULT_DASHBOARD_FIELDS;
     }
@@ -274,6 +286,7 @@ const OwnerDashboard = () => {
   useEffect(() => {
     try {
       window.localStorage.setItem(fieldStorageKey, JSON.stringify(selectedFields));
+      window.localStorage.setItem(`${fieldStorageKey}.${NEW_FIELDS_FLAG}`, '1');
     } catch {
       // Storage can be unavailable (private mode); the choice then lasts for this visit only.
     }
@@ -298,8 +311,23 @@ const OwnerDashboard = () => {
   // request to them, so the branch / all-branches toggle is not used.
   const companyId = isGlobalRole && scope === 'all' && !isMultiBranch ? activeCompanyId : '';
 
+  // Bank balances + cash in hand for the Amount box (finance users only).
+  const canSeeBalances = hasPermission('finance.management');
+  const [balances, setBalances] = useState(null);
+  const loadBalances = useCallback(async () => {
+    if (!canSeeBalances) { setBalances(null); return; }
+    try {
+      const response = await financeService.getBalanceSummary();
+      setBalances(response?.data || null);
+    } catch {
+      setBalances(null);
+    }
+  }, [canSeeBalances]);
+  useEffect(() => { loadBalances(); }, [loadBalances]);
+
   const load = useCallback(async () => {
     setLoading(true);
+    loadBalances();
     try {
       const response = await reportService.getDashboard({ scope, ...(companyId ? { companyIds: companyId } : {}), ...profitParams });
       if (response.success) {
@@ -311,7 +339,7 @@ const OwnerDashboard = () => {
     } finally {
       setLoading(false);
     }
-  }, [scope, companyId, profitParams]);
+  }, [scope, companyId, profitParams, loadBalances]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -442,6 +470,8 @@ const OwnerDashboard = () => {
       f('nonMoving', 'Non Moving', inventory.movement?.nonMovingProducts, CAUTION),
     ] },
     purchase && { key: 'purchase', title: 'Purchase', fields: [
+      f('today', "Today's Purchase", purchase.todayPurchase, '#13c2c2', { currency: true }),
+      f('month', 'This Month Purchase', purchase.monthPurchase, NAVY_SOFT, { currency: true }),
       f('pendingPo', 'Pending POs', purchase.pendingPurchaseOrders, WARN),
       f('approvedPo', 'Approved POs', purchase.approvedPurchaseOrders, POSITIVE),
       f('transit', 'Goods in Transit', purchase.goodsInTransit, NAVY_SOFT),
@@ -450,6 +480,18 @@ const OwnerDashboard = () => {
       f('supplierDue', 'Supplier Outstanding', purchase.supplierOutstanding, CAUTION, { currency: true }),
       f('invoices', 'Invoices Pending', purchase.supplierInvoicesPending, NEUTRAL),
       f('scheme', 'Scheme Due', purchase.supplierSchemeDue, NEUTRAL),
+    ] },
+    balances && { key: 'amount', title: 'Amount', fields: [
+      // One field per bank account, in Bank Account Master order (default first).
+      ...(balances.banks || []).map((bank, index) => f(
+        `bank${index + 1}`,
+        `${bank.bankName || bank.accountName}${bank.accountLast4 ? ` ··${bank.accountLast4}` : ''}`,
+        bank.balance,
+        index === 0 ? NAVY_SOFT : '#722ed1',
+        { currency: true },
+      )),
+      f('cash', 'Cash in Hand', balances.cash, POSITIVE, { currency: true }),
+      f('total', 'Total Balance', balances.total, BRAND, { currency: true }),
     ] },
     warehouse && { key: 'warehouse', title: 'Warehouse & Delivery', fields: [
       f('toPick', 'Awaiting Picking', warehouse.awaitingPicking, WARN),
@@ -522,14 +564,14 @@ const OwnerDashboard = () => {
     <div className="dashboard-page">
       <div
         className="dashboard-hero rounded-2xl mb-3 px-5 py-3 flex flex-wrap justify-between items-center gap-4"
-        style={{ background: `linear-gradient(115deg, ${NAVY} 0%, #193d78 72%, #25518b 100%)` }}
+        style={{ background: '#f1f5f9', border: '1px solid #e2e8f0', borderLeft: `4px solid ${BRAND}` }}
       >
         <div>
-          <div className="text-xs uppercase tracking-widest text-blue-200">BDM Tiles CRM</div>
-          <h1 className="text-xl font-bold text-white mt-0.5 mb-0">
+          <div className="text-xs uppercase tracking-widest font-semibold" style={{ color: BRAND }}>BDM Tiles CRM</div>
+          <h1 className="text-xl font-bold mt-0.5 mb-0" style={{ color: NAVY }}>
             {greeting}{user?.name ? `, ${String(user.name).split(' ')[0]}` : ''}
           </h1>
-          <p className="text-xs text-blue-100 mt-0.5 mb-0">
+          <p className="text-xs text-gray-500 mt-0.5 mb-0">
             <CalendarOutlined /> {dayjs().format('dddd, DD MMM YYYY')} ·{' '}
             {metadata?.company
               ? `${metadata.company.tradeName || metadata.company.legalName} (${metadata.branchCount || 0} branches)`
@@ -902,7 +944,9 @@ const OwnerDashboard = () => {
                 summary={fieldsFor('purchase')}
               >
                 <StatGrid>
-                  <Stat label="Pending POs" value={purchase.pendingPurchaseOrders} color={WARN} />
+                  <Stat label="Today's Purchase" value={purchase.todayPurchase} currency color="#13c2c2" note={purchase.todayPurchaseOrders === null || purchase.todayPurchaseOrders === undefined ? undefined : `${formatNumber(purchase.todayPurchaseOrders)} POs`} />
+                <Stat label="This Month Purchase" value={purchase.monthPurchase} currency color={NAVY_SOFT} note={purchase.monthPurchaseOrders === null || purchase.monthPurchaseOrders === undefined ? undefined : `${formatNumber(purchase.monthPurchaseOrders)} POs`} />
+                <Stat label="Pending POs" value={purchase.pendingPurchaseOrders} color={WARN} />
                   <Stat label="Approved POs" value={purchase.approvedPurchaseOrders} color={POSITIVE} />
                   <Stat label="Goods in Transit" value={purchase.goodsInTransit} color={NAVY_SOFT} />
                   <Stat label="GRN Pending" value={purchase.grnPending} color="#722ed1" />
@@ -911,6 +955,34 @@ const OwnerDashboard = () => {
                   <Stat label="Invoices Pending" value={purchase.supplierInvoicesPending} color={NEUTRAL} />
                   <Stat label="Scheme Due" value={purchase.supplierSchemeDue} color={NEUTRAL} />
                 </StatGrid>
+              </Panel>
+            )}
+
+            {balances && isShown('amount') && (
+              <Panel
+                title="Amount"
+                icon={<BankOutlined />}
+                accent={NAVY_SOFT}
+                action={hasPermission('finance.management') ? <Button size="small" type="link" onClick={() => navigate('/finance/cash-bank-book')}>Open cash / bank book</Button> : null}
+                summary={fieldsFor('amount')}
+              >
+                <StatGrid>
+                  {(balances.banks || []).map((bank, index) => (
+                    <Stat
+                      key={bank._id}
+                      label={bank.bankName || bank.accountName}
+                      value={bank.balance}
+                      currency
+                      color={index === 0 ? NAVY_SOFT : '#722ed1'}
+                      note={[bank.accountName, bank.accountLast4 ? `A/c ··${bank.accountLast4}` : ''].filter(Boolean).join(' · ')}
+                    />
+                  ))}
+                  <Stat label="Cash in Hand" value={balances.cash} currency color={POSITIVE} note="Posted cash vouchers (Dr − Cr)" />
+                  <Stat label="Total Balance" value={balances.total} currency color={BRAND} note={`${(balances.banks || []).length} bank account${(balances.banks || []).length === 1 ? '' : 's'} + cash`} />
+                </StatGrid>
+                {!(balances.banks || []).length && (
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No active bank account. Add one in Bank Account Master." />
+                )}
               </Panel>
             )}
 
