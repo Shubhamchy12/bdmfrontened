@@ -1,18 +1,12 @@
 /**
  * Convert a relative image path to a full URL.
- * Handles: /uploads/products/xyz.jpg → http://localhost:5000/uploads/products/xyz.jpg
+ * Handles: /uploads/products/xyz.jpg → https://bdmbackened.onrender.com/uploads/products/xyz.jpg
  * Already absolute URLs (http/https) are returned as-is.
  * Empty/null values return empty string.
  */
+import { API_ORIGIN } from '../config/api.js';
 
-const getBackendBaseUrl = () => {
-  if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
-    return 'https://bdmtiles-backend.onrender.com';
-  }
-  return import.meta.env.VITE_API_BASE_URL?.replace('/api/v1', '') || 'http://localhost:5000';
-};
-
-const BACKEND_URL = getBackendBaseUrl();
+const BACKEND_URL = API_ORIGIN;
 
 export function getImageUrl(path) {
   if (!path) return '';

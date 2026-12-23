@@ -87,18 +87,16 @@ function showGlobalError(status, serverMessage, url) {
   });
 }
 
-const PRODUCTION_API_URL = 'https://bdmtiles-backend.onrender.com/api/v1';
-const DEVELOPMENT_API_URL = 'http://localhost:5000/api/v1';
+// The deployed backend on Render. Used everywhere unless VITE_API_BASE_URL overrides it.
+export const BACKEND_ORIGIN = 'https://bdmbackened.onrender.com';
 
-const getApiBaseUrl = () => import.meta.env.VITE_API_BASE_URL
-  || (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1'
-    ? PRODUCTION_API_URL
-    : DEVELOPMENT_API_URL);
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || `${BACKEND_ORIGIN}/api/v1`;
 
-const API_BASE_URL = getApiBaseUrl();
-
-// Server origin (without the /api/v1 suffix) — used to resolve /uploads/... image URLs.
-export const API_ORIGIN = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
+// Server origin (without the /api/v1 suffix) — used for the socket.io connection and
+// to resolve /uploads/... image URLs. A relative API base (e.g. /api/v1 behind the
+// Vite proxy) has no origin of its own, so fall back to the Render backend.
+const apiOriginFromBase = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
+export const API_ORIGIN = /^https?:\/\//i.test(apiOriginFromBase) ? apiOriginFromBase : BACKEND_ORIGIN;
 
 /** Resolve a possibly-relative upload path (e.g. /uploads/web/x.jpg) to an absolute URL. */
 export const resolveUploadUrl = (url) => {
