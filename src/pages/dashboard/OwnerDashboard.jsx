@@ -219,7 +219,7 @@ const SummaryTile = ({ label, value, currency = false, accent, icon, note, onCli
       className={`kpi-tile relative h-full overflow-hidden rounded-2xl bg-white ${onClick ? 'kpi-tile--link' : ''}`}
       style={{ '--kpi-accent': accent }}
     >
-      <div className="relative z-10 flex items-start justify-between gap-2 px-3 pt-2.5 pb-4">
+      <div className="relative z-10 flex items-start justify-between gap-2 px-3 pt-2.5 pb-2.5">
         <div className="min-w-0">
           <div className="text-xs font-medium text-gray-500 truncate">{label}</div>
           <div className="mt-0.5 text-lg font-bold leading-tight truncate" style={{ color: accent }}>
@@ -238,11 +238,6 @@ const SummaryTile = ({ label, value, currency = false, accent, icon, note, onCli
           </span>
         )}
       </div>
-      {/* Decorative wave along the bottom edge. */}
-      <svg className="absolute bottom-0 left-0 w-full" height="20" viewBox="0 0 200 34" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M0 22 C 40 6, 70 34, 110 18 S 170 4, 200 16 L 200 34 L 0 34 Z" fill={accent} fillOpacity="0.08" />
-        <path d="M0 22 C 40 6, 70 34, 110 18 S 170 4, 200 16" fill="none" stroke={accent} strokeOpacity="0.35" strokeWidth="1.5" />
-      </svg>
     </div>
   </Col>
 );
@@ -580,32 +575,23 @@ const OwnerDashboard = () => {
             <CompanyComparison companyIds={activeCompanyIds} profitParams={profitParams} />
           )}
 
-          {/* 2 — At-a-glance: sales trend, today's snapshot and quick actions. */}
+          {/* 2 — At-a-glance: quick actions, today's snapshot and sales trend. */}
           <Row gutter={[10, 10]} className="mb-3">
-            {sales && (
-              <Col xs={24} xl={10}>
-                <Card size="small" className="dashboard-panel h-full" title={<span className="font-semibold text-gray-700">Sales trend <span className="ml-1 text-xs font-normal text-gray-400">Last 7 days</span></span>}>
-                  <div className="relative">
-                    <ResponsiveContainer width="100%" height={150}>
-                      <AreaChart data={weekTrend} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                        <defs>
-                          <linearGradient id="salesGradient" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor={BRAND} stopOpacity={0.25} />
-                            <stop offset="95%" stopColor={BRAND} stopOpacity={0} />
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" vertical={false} />
-                        <XAxis dataKey="label" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-                        <YAxis tickFormatter={(value) => `₹${Math.round(value / 1000)}k`} tick={{ fontSize: 11 }} axisLine={false} tickLine={false} width={48} />
-                        <Tooltip formatter={(value) => [formatCurrency(value), 'Sales']} />
-                        <Area type="monotone" dataKey="total" stroke={BRAND} strokeWidth={2} fill="url(#salesGradient)" />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                    {!weekTrend.some((day) => day.total > 0) && (
-                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                        <span className="text-xs text-gray-400 bg-white px-3 py-1 rounded-full border border-gray-100">No sales recorded in the last 7 days</span>
-                      </div>
-                    )}
+            {quickActions.length > 0 && (
+              <Col xs={24} md={12} xl={10}>
+                <Card size="small" className="dashboard-panel h-full" title={<span className="font-semibold text-gray-700">Quick actions</span>}>
+                  <div className="grid grid-cols-2 xl:grid-cols-3 gap-2">
+                    {quickActions.map((action) => (
+                      <button
+                        key={action.label}
+                        type="button"
+                        className="flex items-center gap-2 px-2 py-1.5 rounded-lg border border-gray-100 bg-white hover:shadow-sm hover:border-gray-200 transition text-left cursor-pointer"
+                        onClick={() => navigate(action.path)}
+                      >
+                        <span className="flex shrink-0 items-center justify-center rounded-lg" style={{ width: 24, height: 24, color: action.color, background: `${action.color}14`, fontSize: 15 }}>{action.icon}</span>
+                        <span className="text-xs font-medium text-gray-700 leading-tight">{action.label}</span>
+                      </button>
+                    ))}
                   </div>
                 </Card>
               </Col>
@@ -646,21 +632,30 @@ const OwnerDashboard = () => {
               </Card>
             </Col>
 
-            {quickActions.length > 0 && (
-              <Col xs={24} md={12} xl={7}>
-                <Card size="small" className="dashboard-panel h-full" title={<span className="font-semibold text-gray-700">Quick actions</span>}>
-                  <div className="grid grid-cols-2 gap-2">
-                    {quickActions.map((action) => (
-                      <button
-                        key={action.label}
-                        type="button"
-                        className="flex items-center gap-2 px-2 py-1.5 rounded-lg border border-gray-100 bg-white hover:shadow-sm hover:border-gray-200 transition text-left cursor-pointer"
-                        onClick={() => navigate(action.path)}
-                      >
-                        <span className="flex shrink-0 items-center justify-center rounded-lg" style={{ width: 24, height: 24, color: action.color, background: `${action.color}14`, fontSize: 15 }}>{action.icon}</span>
-                        <span className="text-xs font-medium text-gray-700 leading-tight">{action.label}</span>
-                      </button>
-                    ))}
+            {sales && (
+              <Col xs={24} xl={7}>
+                <Card size="small" className="dashboard-panel h-full" title={<span className="font-semibold text-gray-700">Sales trend <span className="ml-1 text-xs font-normal text-gray-400">Last 7 days</span></span>}>
+                  <div className="relative">
+                    <ResponsiveContainer width="100%" height={150}>
+                      <AreaChart data={weekTrend} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                        <defs>
+                          <linearGradient id="salesGradient" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor={BRAND} stopOpacity={0.25} />
+                            <stop offset="95%" stopColor={BRAND} stopOpacity={0} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" vertical={false} />
+                        <XAxis dataKey="label" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
+                        <YAxis tickFormatter={(value) => `₹${Math.round(value / 1000)}k`} tick={{ fontSize: 11 }} axisLine={false} tickLine={false} width={48} />
+                        <Tooltip formatter={(value) => [formatCurrency(value), 'Sales']} />
+                        <Area type="monotone" dataKey="total" stroke={BRAND} strokeWidth={2} fill="url(#salesGradient)" />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                    {!weekTrend.some((day) => day.total > 0) && (
+                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <span className="text-xs text-gray-400 bg-white px-3 py-1 rounded-full border border-gray-100">No sales recorded in the last 7 days</span>
+                      </div>
+                    )}
                   </div>
                 </Card>
               </Col>

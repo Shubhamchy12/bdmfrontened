@@ -36,7 +36,7 @@ const STATES = [
 
 const empty = () => ({
   name: '', type: 'main', address: '', city: '', state: '', pinCode: '',
-  region: undefined, manager: null, managerName: '', managerPhone: '', email: '',
+  company: null, region: undefined, manager: null, managerName: '', managerPhone: '', email: '',
   capacity: '', status: 'active',
 });
 
@@ -65,6 +65,9 @@ const WarehousePage = () => {
   const [workingHours, setWorkingHours] = useState(null);
   const [selectedManager, setSelectedManager] = useState(null);
   const managerSearchTimer = useRef(null);
+  // Company picker: active companies, and the full record of the one picked
+  const [companies, setCompanies] = useState([]);
+  const [companyDetails, setCompanyDetails] = useState(null);
 
   // Stats
   const [stats, setStats] = useState({ total: 0, active: 0, inactive: 0, maintenance: 0 });
@@ -116,17 +119,52 @@ const WarehousePage = () => {
       .then(res => setTypes(list => [...new Set([...list, ...(res.data || [])])]))
       .catch(() => {});
     loadManagers();
+    masterService.getCompanyLookup()
+      .then(res => setCompanies(res.data || []))
+      .catch(() => setCompanies([]));
   }, [showModal]);
 
-  const openCreate = () => { setEditing(null); setForm(empty()); setSelectedManager(null); setShowModal(true); };
+  // Show the picked company's details. An older backend's lookup has no address,
+  // so the full company record is read when that field is missing.
+  const showCompany = async (companyId, list = companies) => {
+    if (!companyId) { setCompanyDetails(null); return; }
+    let company = list.find(c => c._id === companyId) || { _id: companyId };
+    if (company.address === undefined) {
+      try {
+        const res = await masterService.getCompany(companyId);
+        company = { ...company, ...(res.data || {}) };
+      } catch { /* show what the lookup has */ }
+    }
+    setCompanyDetails(company);
+  };
+
+  // Editing: once the company list arrives, show the saved company's details.
+  useEffect(() => {
+    if (showModal && form.company && companies.length && companyDetails?._id !== form.company) {
+      showCompany(form.company);
+    }
+  }, [showModal, companies]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const onCompanyChange = (companyId) => {
+    set('company', companyId || null);
+    showCompany(companyId);
+  };
+
+  const openCreate = () => { setEditing(null); setForm(empty()); setSelectedManager(null); setCompanyDetails(null); setShowModal(true); };
   const openEdit   = (w) => {
     setEditing(w);
-    setForm({ ...w, region: w.region?._id || w.region, manager: w.manager?._id || w.manager || null });
+    setCompanyDetails(null);
+    setForm({
+      ...w,
+      region: w.region?._id || w.region,
+      company: w.company?._id || w.company || null,
+      manager: w.manager?._id || w.manager || null,
+    });
     setSelectedManager(w.manager && typeof w.manager === 'object' ? w.manager : null);
     if (w.type) setTypes(list => (list.includes(w.type) ? list : [...list, w.type]));
     setShowModal(true);
   };
-  const closeModal = () => { setShowModal(false); setEditing(null); setForm(empty()); setSelectedManager(null); };
+  const closeModal = () => { setShowModal(false); setEditing(null); setForm(empty()); setSelectedManager(null); setCompanyDetails(null); };
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
@@ -196,6 +234,12 @@ const WarehousePage = () => {
           )}
         </div>
       ),
+    },
+    {
+      title: 'Company', key: 'company', width: 170,
+      render: (_, r) => (r.company?.legalName
+        ? <span title={r.company.gstin || ''}>{r.company.tradeName || r.company.legalName}</span>
+        : <span className="text-gray-400">—</span>),
     },
     {
       title: 'Type', dataIndex: 'type', width: 120,
@@ -320,6 +364,8 @@ const WarehousePage = () => {
               { label: 'Name', value: viewRecord.name },
               { label: 'Type', value: typeLabel(viewRecord.type), type: 'tag' },
               { label: 'Status', value: viewRecord.status, type: 'tag', tagColor: viewRecord.status === 'active' ? 'green' : viewRecord.status === 'maintenance' ? 'orange' : 'default', alwaysShow: true },
+              { label: 'Company', value: viewRecord.company?.legalName },
+              { label: 'Company GSTIN', value: viewRecord.company?.gstin, type: 'code' },
               { label: 'Branch', value: viewRecord.branch?.name || viewRecord.branch?.branchCode },
               { label: 'Region', value: viewRecord.region?.name },
             ],
@@ -357,6 +403,38 @@ const WarehousePage = () => {
         width={860} destroyOnHidden
       >
         <div className="mt-4 space-y-4">
+          {/* Company */}
+          <div>
+            <label className="text-xs font-medium text-gray-600 block mb-1">Company</label>
+            <Select
+              className="w-full" allowClear showSearch optionFilterProp="label"
+              placeholder="Select the company this warehouse belongs to"
+              value={form.company || undefined}
+              onChange={onCompanyChange}
+              options={companies.map(c => ({
+                value: c._id,
+                label: c.tradeName ? `${c.legalName} (${c.tradeName})` : c.legalName,
+              }))}
+            />
+          </div>
+          {companyDetails && (
+            <Descriptions
+              size="small" bordered column={3}
+              items={[
+                ['Legal Name', companyDetails.legalName],
+                ['Trade Name', companyDetails.tradeName],
+                ['GSTIN', companyDetails.gstin],
+                ['PAN', companyDetails.pan],
+                ['State', [companyDetails.state, companyDetails.stateCode && `(${companyDetails.stateCode})`].filter(Boolean).join(' ')],
+                ['PIN Code', companyDetails.pinCode],
+                ['Phone', companyDetails.phone],
+                ['Email', companyDetails.email],
+                ['City', companyDetails.city],
+                ['Address', companyDetails.address],
+              ].filter(([, v]) => v).map(([label, v]) => ({ key: label, label, children: v, span: label === 'Address' ? 3 : 1 }))}
+            />
+          )}
+
           {/* Row 1 */}
           <Row gutter={16}>
             <Col span={16}>

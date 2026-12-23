@@ -130,6 +130,90 @@
   border-radius: 8px;
 }
 
+/* Company comparison: one dark box (the card), compact, everything centred. */
+.company-compare.ant-card {
+  background: #0f172a;
+  border-color: #1e293b;
+  overflow: hidden;
+}
+.company-compare .ant-card-head {
+  min-height: 38px;
+  padding: 0 12px;
+  background: #0f172a;
+  border-bottom: 1px solid #1e293b;
+}
+.company-compare .ant-card-head-title > span {
+  color: #f8fafc !important;
+}
+.company-compare .ant-card-extra .ant-btn {
+  background: #1e293b;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+.company-compare .ant-card-body {
+  padding: 0 !important;
+  background: #0f172a;
+}
+.dashboard-page .company-compare .ant-table-wrapper,
+.company-compare .ant-table-wrapper .ant-table {
+  border: 0;
+  border-radius: 0;
+  background: #0f172a;
+}
+.company-compare .ant-table-wrapper .ant-table-thead > tr > th {
+  background: #FF5F03;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center !important;
+  line-height: 1.2;
+  white-space: normal;
+  padding: 7px 4px;
+  border-bottom: 0;
+  border-inline-end: 1px solid rgba(255, 255, 255, 0.18);
+}
+.company-compare .ant-table-wrapper .ant-table-tbody > tr > td,
+.company-compare .ant-table-wrapper .ant-table-tbody > tr.ant-table-row:nth-child(even) > td {
+  background: #0f172a;
+  color: #e2e8f0;
+  text-align: center !important;
+  font-size: 12px;
+  white-space: nowrap;
+  padding: 7px 4px;
+  border-bottom: 1px solid #1e293b;
+  border-inline-end: 1px solid #1e293b;
+}
+.company-compare .ant-table-wrapper .ant-table-tbody > tr.ant-table-row:hover > td {
+  background: #1e293b !important;
+}
+.company-compare .ant-table-wrapper .ant-table-tbody > tr.company-compare-combined > td {
+  background: #1e293b;
+  color: #fdba74;
+  font-weight: 700;
+}
+/* Company name and its sub-line use Tailwind grey text classes; lighten them here. */
+.company-compare .ant-table-tbody .text-gray-800 {
+  color: #f8fafc !important;
+}
+.company-compare .ant-table-tbody .text-gray-400 {
+  color: #94a3b8 !important;
+}
+.company-compare .ant-table-tbody .text-gray-300 {
+  color: #475569 !important;
+}
+.company-compare .ant-table-placeholder > td,
+.company-compare .ant-table-placeholder:hover > td {
+  background: #0f172a !important;
+  color: #94a3b8;
+}
+.company-compare .company-compare-note {
+  padding: 6px 12px;
+  font-size: 11px;
+  color: #94a3b8;
+  border-top: 1px solid #1e293b;
+  text-align: center;
+}
+
 @media (max-width: 640px) {
   .dashboard-hero {
     padding: 18px !important;

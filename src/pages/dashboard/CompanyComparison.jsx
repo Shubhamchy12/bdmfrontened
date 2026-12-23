@@ -74,6 +74,7 @@ const CompanyComparison = ({ companyIds = [], profitParams }) => {
       dataIndex: 'name',
       key: 'name',
       width: '16%',
+      align: 'center',
       render: (name, row) => (row.combined ? (
         <span className="font-bold text-gray-800">{name}</span>
       ) : (
@@ -92,10 +93,7 @@ const CompanyComparison = ({ companyIds = [], profitParams }) => {
       title: metric.title,
       dataIndex: metric.key,
       key: metric.key,
-      align: 'right',
-      // Header may wrap to two lines; numbers stay on one.
-      onHeaderCell: () => ({ style: { whiteSpace: 'normal', lineHeight: 1.2, fontSize: 11, padding: '6px 4px' } }),
-      onCell: () => ({ style: { whiteSpace: 'nowrap', fontSize: 12, padding: '6px 4px' } }),
+      align: 'center',
       render: (value, row) => (row.empty ? <span className="text-gray-300">—</span> : (
         <span className={row.combined ? 'font-bold' : ''}>{metric.format(value)}</span>
       )),
@@ -105,16 +103,16 @@ const CompanyComparison = ({ companyIds = [], profitParams }) => {
   return (
     <Card
       size="small"
-      className="dashboard-panel mb-3"
+      className="dashboard-panel company-compare mb-3"
       title={<span className="font-semibold text-gray-700">Company comparison</span>}
       extra={<Button size="small" icon={<ReloadOutlined />} onClick={load} loading={loading} />}
     >
-      {error && <Alert type="error" showIcon className="mb-2" message={error} />}
+      {error && <Alert type="error" showIcon className="m-2" message={error} />}
       {result?.sharedBranches && (
         <Alert
           type="info"
           showIcon
-          className="mb-2"
+          className="m-2"
           message="Some branches belong to more than one selected company. Their figures appear in each of those company rows, and are counted once in Combined."
         />
       )}
@@ -126,15 +124,13 @@ const CompanyComparison = ({ companyIds = [], profitParams }) => {
           pagination={false}
           // Fixed layout splits the width evenly, so the table fits the card with no scrollbar.
           tableLayout="fixed"
-          rowClassName={(row) => (row.combined ? 'bg-gray-50' : '')}
+          rowClassName={(row) => (row.combined ? 'company-compare-combined' : '')}
           locale={{ emptyText: 'No data' }}
-          footer={() => (
-            <span className="text-[11px] text-gray-400">
-              Figures come from each company&apos;s linked branches. A company with no linked branch shows dashes.
-            </span>
-          )}
         />
       }
+      <div className="company-compare-note">
+        Figures come from each company&apos;s linked branches. A company with no linked branch shows dashes.
+      </div>
     </Card>
   );
 };
