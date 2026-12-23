@@ -3,4 +3,10 @@
 # files on Netlify. Without this rule a hard reload or a shared deep link 404s.
 # Serve index.html for every path and let React Router resolve it. 200, not 302,
 # so the URL in the address bar is preserved.
+#
+# API proxy: /api/* is forwarded to the Render backend so the app can use the
+# relative /api/v1 base and the refresh cookie stays first-party. It MUST come
+# before the SPA fallback, because the first matching rule wins.
+/api/*    https://bdmbackened.onrender.com/api/:splat    200
+/uploads/*    https://bdmbackened.onrender.com/uploads/:splat    200
 /*    /index.html   200
