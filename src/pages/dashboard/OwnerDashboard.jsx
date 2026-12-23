@@ -154,6 +154,10 @@ const SectionWarnings = ({ warnings = [] }) => warnings.map((warning) => (
 
 // Small summary card for one business area. Clicking it opens a popup with the
 // full detail, so the dashboard itself stays on one screen.
+// Position in the Business sections grid. Sales, Purchase, Collections and Amount
+// come first; every other section keeps its order after them.
+const PANEL_ORDER = { Sales: 1, Purchase: 2, Collections: 3, Amount: 4 };
+
 const Panel = ({ title, icon, accent = NAVY, action, children, warnings, summary }) => {
   const [open, setOpen] = useState(false);
   const header = (
@@ -169,7 +173,7 @@ const Panel = ({ title, icon, accent = NAVY, action, children, warnings, summary
         hoverable
         onClick={() => setOpen(true)}
         className="dashboard-compact h-full cursor-pointer"
-        style={{ borderRadius: 14, border: '1px solid #eef0f4', borderTop: `3px solid ${accent}`, boxShadow: '0 2px 8px rgba(15, 43, 91, 0.06)' }}
+        style={{ order: PANEL_ORDER[title] || 10, borderRadius: 14, border: '1px solid #eef0f4', borderTop: `3px solid ${accent}`, boxShadow: '0 2px 8px rgba(15, 43, 91, 0.06)' }}
         styles={{ header: { borderBottom: '1px solid #f0f2f5', minHeight: 36, padding: '0 10px' }, body: { padding: 10 } }}
         title={header}
         extra={<span className="text-[11px] font-medium" style={{ color: accent }}>Details <RightOutlined style={{ fontSize: 9 }} /></span>}
@@ -250,6 +254,8 @@ const NEW_DASHBOARD_FIELDS = [
   'amount.bank1', 'amount.bank2', 'amount.cash', 'amount.total',
 ];
 const NEW_FIELDS_FLAG = 'purchase-amount-v1';
+// One colour per bank account in the Amount box.
+const BANK_COLORS = ['#1d4ed8', '#722ed1', '#0891b2', '#c026d3', '#0f766e'];
 // Fields shown on first visit (and after Reset). Users change this with the field picker.
 const DEFAULT_DASHBOARD_FIELDS = [
   'sales.today', 'sales.month', 'sales.pending',
@@ -485,13 +491,25 @@ const OwnerDashboard = () => {
       // One field per bank account, in Bank Account Master order (default first).
       ...(balances.banks || []).map((bank, index) => f(
         `bank${index + 1}`,
-        `${bank.bankName || bank.accountName}${bank.accountLast4 ? ` ··${bank.accountLast4}` : ''}`,
+        bank.bankName || bank.accountName || `Bank ${index + 1}`,
         bank.balance,
-        index === 0 ? NAVY_SOFT : '#722ed1',
-        { currency: true },
+        BANK_COLORS[index % BANK_COLORS.length],
+        {
+          currency: true,
+          alwaysInAmount: true,
+          note: [bank.accountName && bank.accountName !== bank.bankName ? bank.accountName : '', bank.accountLast4 ? `A/c ··${bank.accountLast4}` : '']
+            .filter(Boolean).join(' · '),
+        },
       )),
-      f('cash', 'Cash in Hand', balances.cash, POSITIVE, { currency: true }),
-      f('total', 'Total Balance', balances.total, BRAND, { currency: true }),
+      ...(!(balances.banks || []).length
+        ? [f('noBank', 'Bank Accounts', 'No active bank account. Add one in Bank Account Master.', NEUTRAL, { text: true, alwaysInAmount: true })]
+        : []),
+      f('cash', 'Cash in Hand', balances.cash, POSITIVE, { currency: true, alwaysInAmount: true }),
+      f('total', 'Total Balance', balances.total, BRAND, {
+        currency: true,
+        alwaysInAmount: true,
+        note: `${(balances.banks || []).length} bank${(balances.banks || []).length === 1 ? '' : 's'} + cash`,
+      }),
     ] },
     warehouse && { key: 'warehouse', title: 'Warehouse & Delivery', fields: [
       f('toPick', 'Awaiting Picking', warehouse.awaitingPicking, WARN),
@@ -541,15 +559,19 @@ const OwnerDashboard = () => {
   const fieldsFor = (sectionKey) => {
     const section = fieldCatalog.find((item) => item.key === sectionKey);
     if (!section) return [];
+    // Amount box: once any of its fields is on, every bank account is listed, so a
+    // third or fourth account never hides behind the field picker.
+    const amountOn = sectionKey === 'amount'
+      && section.fields.some((field) => selectedSet.has(`amount.${field.key}`));
     return section.fields
-      .filter((field) => selectedSet.has(`${sectionKey}.${field.key}`))
+      .filter((field) => selectedSet.has(`${sectionKey}.${field.key}`) || (amountOn && field.alwaysInAmount))
       .map((field) => (field.text ? (
         <div key={field.key} className="col-span-2 rounded-md px-2 py-1 min-w-0" style={{ background: '#F8FAFC' }}>
           <div className="text-[10px] text-gray-500">{field.label}</div>
           <div className="text-[12px] font-medium text-gray-700 truncate">{field.value}</div>
         </div>
       ) : (
-        <Stat key={field.key} label={field.label} value={field.value} currency={field.currency} suffix={field.suffix} color={field.color} />
+        <Stat key={field.key} label={field.label} value={field.value} currency={field.currency} suffix={field.suffix} color={field.color} note={field.note} />
       )));
   };
   const isShown = (sectionKey) => fieldsFor(sectionKey).length > 0;
@@ -973,7 +995,7 @@ const OwnerDashboard = () => {
                       label={bank.bankName || bank.accountName}
                       value={bank.balance}
                       currency
-                      color={index === 0 ? NAVY_SOFT : '#722ed1'}
+                      color={BANK_COLORS[index % BANK_COLORS.length]}
                       note={[bank.accountName, bank.accountLast4 ? `A/c ··${bank.accountLast4}` : ''].filter(Boolean).join(' · ')}
                     />
                   ))}

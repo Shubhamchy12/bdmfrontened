@@ -8,6 +8,10 @@ import { Menu, Bell, Building2, Briefcase } from 'lucide-react';
 
 const Header = ({ onMenuToggle }) => {
   const { user, activeBranchId, hasPermission, activeCompanyIds, setActiveCompany, branchesForCompany, viewBranchIds, isMultiBranch, isAllBranches, setViewBranches, activeBranch } = useAuth();
+  // Owners and super admins can switch freely. Anyone else works in the company and
+  // branch given to them in User Management; with only one of each there is nothing
+  // to switch, so the header shows it as a fixed label instead of a dropdown.
+  const isGlobalUser = ['owner', 'super_admin'].includes(user?.role);
   const navigate = useNavigate();
   const [unreadCount, setUnreadCount] = useState(0);
   const [companies, setCompanies] = useState([]);
@@ -35,9 +39,25 @@ const Header = ({ onMenuToggle }) => {
   useEffect(() => {
     if (!user) return;
     api.get('/masters/companies/lookup')
-      .then((response) => setCompanies(response?.data || []))
+      .then((response) => {
+        const list = response?.data || [];
+        // Same rule as the server, so an older backend still shows only assigned companies.
+        const assigned = (user.assignedCompanies || []).map((id) => String(id?._id || id));
+        setCompanies(!isGlobalUser && assigned.length
+          ? list.filter((company) => assigned.includes(String(company._id)))
+          : list);
+      })
       .catch(() => setCompanies([]));
-  }, [user?._id]);
+  }, [user?._id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const companyLocked = !isGlobalUser && companies.length === 1;
+  const branchLocked = !isGlobalUser && branches.length === 1;
+  // A locked company is always the active one, so data is scoped to it.
+  useEffect(() => {
+    if (!companyLocked) return;
+    const only = String(companies[0]._id);
+    if (activeCompanyIds.length !== 1 || activeCompanyIds[0] !== only) setActiveCompany([only]);
+  }, [companyLocked, companies]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!activeBranchId || !hasPermission('notification.inbox')) return;
@@ -82,7 +102,13 @@ const Header = ({ onMenuToggle }) => {
 
       {/* Active business branch */}
       <div className="flex-1 flex justify-center items-center gap-3 px-3">
-        {companies.length > 0 && (
+        {companyLocked && (
+          <div className="flex items-center gap-2 text-sm text-gray-700 max-w-sm min-w-0" title="Company assigned to you in User Management">
+            <Briefcase size={17} className="shrink-0 text-[#FF5F03]" />
+            <span className="truncate font-medium">{companies[0].tradeName || companies[0].legalName}</span>
+          </div>
+        )}
+        {!companyLocked && companies.length > 0 && (
           // A div, not a label: a label would forward clicks and close the multi-select.
           <div className="flex items-center gap-2 text-sm text-gray-600 max-w-sm w-full">
             <Briefcase size={17} className="shrink-0 text-[#FF5F03]" />
@@ -103,7 +129,14 @@ const Header = ({ onMenuToggle }) => {
             />
           </div>
         )}
-        {branches.length > 0 ? (
+        {branchLocked ? (
+          <div className="flex items-center gap-2 text-sm text-gray-700 max-w-sm min-w-0" title="Branch assigned to you in User Management">
+            <Building2 size={17} className="shrink-0 text-[#FF5F03]" />
+            <span className="truncate font-medium">
+              {branches[0].branchCode ? `${branches[0].branchCode} — ` : ''}{branches[0].name}
+            </span>
+          </div>
+        ) : branches.length > 0 ? (
           <div className="flex flex-col max-w-sm w-full">
             <div className="flex items-center gap-2 text-sm text-gray-600">
               <Building2 size={17} className="shrink-0 text-[#FF5F03]" />
