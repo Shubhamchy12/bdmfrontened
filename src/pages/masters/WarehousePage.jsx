@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Table, Button, Input, Select, Tag, Space, message,
-  Row, Col, Card, Statistic, Modal, Divider, Popconfirm, Tooltip,
+  Row, Col, Card, Statistic, Modal, Divider, Popconfirm, Tooltip, Descriptions,
 } from 'antd';
 import {
   PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined, EyeOutlined,
@@ -10,12 +10,17 @@ import {
 import masterService from '../../services/masterService.js';
 import RecordDetailModal from '../../components/RecordDetailModal.jsx';
 
+// Built-in types. Users can add more from the form; types already used on any
+// warehouse are loaded from the backend too.
 const WAREHOUSE_TYPES = [
   { value: 'main',    label: 'Main Warehouse',  color: 'blue'    },
   { value: 'branch',  label: 'Branch Warehouse', color: 'cyan'    },
   { value: 'transit', label: 'Transit',         color: 'orange'  },
   { value: 'godown',  label: 'Godown',          color: 'purple'  },
 ];
+const typeLabel = (value) => WAREHOUSE_TYPES.find(t => t.value === value)?.label
+  || String(value || '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+const typeValue = (text) => String(text || '').trim().toLowerCase().replace(/\s+/g, '_');
 const STATUS_OPTIONS = [
   { value: 'active',      label: 'Active',      color: 'green'   },
   { value: 'inactive',    label: 'Inactive',    color: 'default' },
@@ -31,7 +36,7 @@ const STATES = [
 
 const empty = () => ({
   name: '', type: 'main', address: '', city: '', state: '', pinCode: '',
-  region: undefined, managerName: '', managerPhone: '', email: '',
+  region: undefined, manager: null, managerName: '', managerPhone: '', email: '',
   capacity: '', status: 'active',
 });
 
@@ -50,6 +55,16 @@ const WarehousePage = () => {
   const [viewRecord, setViewRecord] = useState(null);
   const [form, setForm] = useState(empty());
   const [saving, setSaving] = useState(false);
+
+  // Type list (built-in + used before + added now)
+  const [types, setTypes] = useState(WAREHOUSE_TYPES.map(t => t.value));
+  const [newType, setNewType] = useState('');
+  // Manager picker: branch employees + branch working hours
+  const [managerOptions, setManagerOptions] = useState([]);
+  const [managerLoading, setManagerLoading] = useState(false);
+  const [workingHours, setWorkingHours] = useState(null);
+  const [selectedManager, setSelectedManager] = useState(null);
+  const managerSearchTimer = useRef(null);
 
   // Stats
   const [stats, setStats] = useState({ total: 0, active: 0, inactive: 0, maintenance: 0 });
@@ -84,11 +99,62 @@ const WarehousePage = () => {
     }).catch(() => {});
   }, []);
 
-  const openCreate = () => { setEditing(null); setForm(empty()); setShowModal(true); };
-  const openEdit   = (w) => { setEditing(w); setForm({ ...w, region: w.region?._id || w.region }); setShowModal(true); };
-  const closeModal = () => { setShowModal(false); setEditing(null); setForm(empty()); };
+  const loadManagers = async (search = '') => {
+    setManagerLoading(true);
+    try {
+      const res = await masterService.getWarehouseManagerOptions({ search: search || undefined });
+      setManagerOptions(res.data || []);
+      if (res.workingHours) setWorkingHours(res.workingHours);
+    } catch { setManagerOptions([]); }
+    finally { setManagerLoading(false); }
+  };
+
+  // Types used before, and the manager list, are loaded when the form opens.
+  useEffect(() => {
+    if (!showModal) return;
+    masterService.getWarehouseTypes()
+      .then(res => setTypes(list => [...new Set([...list, ...(res.data || [])])]))
+      .catch(() => {});
+    loadManagers();
+  }, [showModal]);
+
+  const openCreate = () => { setEditing(null); setForm(empty()); setSelectedManager(null); setShowModal(true); };
+  const openEdit   = (w) => {
+    setEditing(w);
+    setForm({ ...w, region: w.region?._id || w.region, manager: w.manager?._id || w.manager || null });
+    setSelectedManager(w.manager && typeof w.manager === 'object' ? w.manager : null);
+    if (w.type) setTypes(list => (list.includes(w.type) ? list : [...list, w.type]));
+    setShowModal(true);
+  };
+  const closeModal = () => { setShowModal(false); setEditing(null); setForm(empty()); setSelectedManager(null); };
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+
+  const addType = () => {
+    const value = typeValue(newType);
+    if (!value) return;
+    setTypes(list => (list.includes(value) ? list : [...list, value]));
+    set('type', value);
+    setNewType('');
+  };
+
+  const onManagerSearch = (text) => {
+    clearTimeout(managerSearchTimer.current);
+    managerSearchTimer.current = setTimeout(() => loadManagers(text), 300);
+  };
+
+  // Picking an employee fills the manager name and phone; clearing removes the link.
+  const onManagerChange = (employeeId) => {
+    const emp = managerOptions.find(e => e._id === employeeId) || null;
+    setSelectedManager(emp);
+    setForm(f => ({
+      ...f,
+      manager: emp?._id || null,
+      managerName: emp?.name || '',
+      managerPhone: emp?.mobile || '',
+      email: f.email || emp?.email || '',
+    }));
+  };
 
   const handleSave = async () => {
     if (!form.name?.trim()) { message.error('Warehouse name is required'); return; }
@@ -135,7 +201,7 @@ const WarehousePage = () => {
       title: 'Type', dataIndex: 'type', width: 120,
       render: v => {
         const t = WAREHOUSE_TYPES.find(x => x.value === v);
-        return <Tag color={t?.color || 'default'}>{t?.label || v}</Tag>;
+        return <Tag color={t?.color || 'geekblue'}>{typeLabel(v)}</Tag>;
       },
     },
     {
@@ -252,7 +318,7 @@ const WarehousePage = () => {
             fields: [
               { label: 'Code', value: viewRecord.warehouseCode, type: 'code' },
               { label: 'Name', value: viewRecord.name },
-              { label: 'Type', value: viewRecord.type, type: 'tag' },
+              { label: 'Type', value: typeLabel(viewRecord.type), type: 'tag' },
               { label: 'Status', value: viewRecord.status, type: 'tag', tagColor: viewRecord.status === 'active' ? 'green' : viewRecord.status === 'maintenance' ? 'orange' : 'default', alwaysShow: true },
               { label: 'Branch', value: viewRecord.branch?.name || viewRecord.branch?.branchCode },
               { label: 'Region', value: viewRecord.region?.name },
@@ -300,7 +366,23 @@ const WarehousePage = () => {
             <Col span={8}>
               <label className="text-xs font-medium text-gray-600 block mb-1">Type</label>
               <Select value={form.type} onChange={v => set('type', v)} className="w-full"
-                options={WAREHOUSE_TYPES.map(t => ({ value: t.value, label: t.label }))} />
+                showSearch optionFilterProp="label"
+                options={types.map(t => ({ value: t, label: typeLabel(t) }))}
+                popupRender={(menu) => (
+                  <>
+                    {menu}
+                    <Divider style={{ margin: '8px 0' }} />
+                    <Space style={{ padding: '0 8px 4px' }}>
+                      <Input
+                        size="small" placeholder="New type, e.g. Cold Storage"
+                        value={newType}
+                        onChange={e => setNewType(e.target.value)}
+                        onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') addType(); }}
+                      />
+                      <Button size="small" type="link" icon={<PlusOutlined />} onClick={addType}>Add</Button>
+                    </Space>
+                  </>
+                )} />
             </Col>
           </Row>
 
@@ -347,14 +429,50 @@ const WarehousePage = () => {
 
           <Row gutter={16}>
             <Col span={12}>
-              <label className="text-xs font-medium text-gray-600 block mb-1">Manager Name</label>
-              <Input value={form.managerName} onChange={e => set('managerName', e.target.value)} placeholder="e.g. Ramesh Kumar" />
+              <label className="text-xs font-medium text-gray-600 block mb-1">Manager (Employee)</label>
+              <Select
+                className="w-full" allowClear showSearch filterOption={false}
+                placeholder="Search employee by name, ID or mobile"
+                value={form.manager || undefined}
+                onSearch={onManagerSearch}
+                onChange={onManagerChange}
+                loading={managerLoading}
+                notFoundContent={managerLoading ? 'Searching...' : 'No employee found in this branch'}
+                options={[
+                  // Keep the saved manager visible even if not in the current search result.
+                  ...(selectedManager && !managerOptions.some(e => e._id === selectedManager._id) ? [selectedManager] : []),
+                  ...managerOptions,
+                ].map(e => ({
+                  value: e._id,
+                  label: `${e.name}${e.empId ? ` (${e.empId})` : ''}${e.designation ? ` · ${e.designation}` : ''}`,
+                }))}
+              />
+              {!form.manager && form.managerName && (
+                <div className="text-xs text-gray-400 mt-1">Saved earlier as text: {form.managerName}. Pick the employee to link it.</div>
+              )}
             </Col>
             <Col span={12}>
               <label className="text-xs font-medium text-gray-600 block mb-1">Manager Phone</label>
-              <Input value={form.managerPhone} onChange={e => set('managerPhone', e.target.value)} placeholder="9876543210" maxLength={10} />
+              <Input value={form.managerPhone} disabled placeholder="Fills from the employee" />
             </Col>
           </Row>
+          {selectedManager && (
+            <Descriptions
+              size="small" bordered column={3}
+              items={[
+                ['Emp ID', selectedManager.empId],
+                ['Name', selectedManager.name],
+                ['Designation', selectedManager.designation],
+                ['Department', selectedManager.department],
+                ['Mobile', selectedManager.mobile],
+                ['Email', selectedManager.email],
+                ['Shift', selectedManager.shift],
+                ['Working Hours', workingHours ? `${workingHours.start} – ${workingHours.end}` : ''],
+                ['Lunch Break', workingHours ? `${workingHours.lunchBreakMinutes} min` : ''],
+                ['Weekly Off', workingHours?.weeklyOffs?.join(', ')],
+              ].filter(([, v]) => v).map(([label, v]) => ({ key: label, label, children: v }))}
+            />
+          )}
           <Row gutter={16}>
             <Col span={12}>
               <label className="text-xs font-medium text-gray-600 block mb-1">Email</label>

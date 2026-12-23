@@ -4,7 +4,19 @@ import { ApartmentOutlined, ReloadOutlined } from '@ant-design/icons';
 import reportService from '../../services/reportService.js';
 
 const INR = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
-const money = (value) => (value === null || value === undefined ? '—' : `₹${INR.format(Number(value) || 0)}`);
+const fullMoney = (value) => `₹${INR.format(Number(value) || 0)}`;
+// Short Indian form so ten columns fit one screen: ₹95,000 / ₹12.5 L / ₹1.2 Cr.
+// The exact figure is shown in a tooltip.
+const shortMoney = (value) => {
+  const n = Number(value) || 0;
+  const abs = Math.abs(n);
+  if (abs >= 1e7) return `₹${(n / 1e7).toFixed(abs >= 1e9 ? 0 : 1)} Cr`;
+  if (abs >= 1e5) return `₹${(n / 1e5).toFixed(1)} L`;
+  return fullMoney(n);
+};
+const money = (value) => (value === null || value === undefined ? '—' : (
+  <Tooltip title={fullMoney(value)}><span>{shortMoney(value)}</span></Tooltip>
+));
 const count = (value) => (value === null || value === undefined ? '—' : INR.format(Number(value) || 0));
 
 const METRICS = [
@@ -61,15 +73,14 @@ const CompanyComparison = ({ companyIds = [], profitParams }) => {
       title: 'Company',
       dataIndex: 'name',
       key: 'name',
-      fixed: 'left',
-      width: 210,
+      width: '16%',
       render: (name, row) => (row.combined ? (
         <span className="font-bold text-gray-800">{name}</span>
       ) : (
-        <div>
-          <div className="font-semibold text-gray-800">{name}</div>
+        <div className="min-w-0">
+          <div className="font-semibold text-gray-800 truncate" title={name}>{name}</div>
           <Tooltip title={(row.branches || []).map((branch) => branch.name).join(', ') || 'No branch linked'}>
-            <span className="text-[11px] text-gray-400">
+            <span className="block truncate text-[10px] text-gray-400">
               <ApartmentOutlined /> {row.branchCount || 0} branch{row.branchCount === 1 ? '' : 'es'}
               {row.gstin ? ` · ${row.gstin}` : ''}
             </span>
@@ -82,6 +93,9 @@ const CompanyComparison = ({ companyIds = [], profitParams }) => {
       dataIndex: metric.key,
       key: metric.key,
       align: 'right',
+      // Header may wrap to two lines; numbers stay on one.
+      onHeaderCell: () => ({ style: { whiteSpace: 'normal', lineHeight: 1.2, fontSize: 11, padding: '6px 4px' } }),
+      onCell: () => ({ style: { whiteSpace: 'nowrap', fontSize: 12, padding: '6px 4px' } }),
       render: (value, row) => (row.empty ? <span className="text-gray-300">—</span> : (
         <span className={row.combined ? 'font-bold' : ''}>{metric.format(value)}</span>
       )),
@@ -110,7 +124,8 @@ const CompanyComparison = ({ companyIds = [], profitParams }) => {
           columns={columns}
           dataSource={dataSource}
           pagination={false}
-          scroll={{ x: 1300 }}
+          // Fixed layout splits the width evenly, so the table fits the card with no scrollbar.
+          tableLayout="fixed"
           rowClassName={(row) => (row.combined ? 'bg-gray-50' : '')}
           locale={{ emptyText: 'No data' }}
           footer={() => (

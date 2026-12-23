@@ -74,6 +74,9 @@ const masterService = {
   createWarehouse: (data) => api.post('/masters/warehouses', data),
   updateWarehouse: (id, data) => api.put(`/masters/warehouses/${id}`, data),
   deleteWarehouse: (id) => api.delete(`/masters/warehouses/${id}`),
+  getWarehouseTypes: () => api.get('/masters/warehouses/types'),
+  // Branch employees for the manager picker, plus the branch's working hours.
+  getWarehouseManagerOptions: (params) => api.get('/masters/warehouses/manager-options', { params }),
 
   // Expense Categories
   getExpenseCategories: (params) => api.get('/masters/expense-categories', { params }),
