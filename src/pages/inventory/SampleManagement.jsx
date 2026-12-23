@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Table, Button, Input, Select, Tag, Space, Form, InputNumber, Modal, message, Tooltip, Row, Col, Card, Statistic, DatePicker, Checkbox } from 'antd';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { Table, Button, Input, Select, Tag, Space, Form, InputNumber, Modal, message, Tooltip, Row, Col, Card, Statistic, DatePicker, Checkbox, AutoComplete, Divider, Descriptions } from 'antd';
 import { PlusOutlined, SearchOutlined, ReloadOutlined, RollbackOutlined, ExperimentOutlined, PrinterOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import api from '../../config/api.js';
@@ -22,13 +22,13 @@ const STATUS_OPTIONS = [
   { value: 'lost', label: 'Lost', color: 'volcano' },
 ];
 
-const ISSUED_TO_TYPES = [
-  { value: 'dealer', label: 'Dealer' },
-  { value: 'architect', label: 'Architect' },
-  { value: 'builder', label: 'Builder' },
-  { value: 'customer', label: 'Customer' },
-  { value: 'contractor', label: 'Contractor' },
-];
+// Built-in types. Users can add more from the form; every type already used on a
+// sample is loaded from the backend as well.
+const DEFAULT_ISSUED_TO_TYPES = ['dealer', 'architect', 'builder', 'customer', 'contractor', 'interior_designer'];
+const typeLabel = (type) => String(type || '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+const typeValue = (text) => String(text || '').trim().toLowerCase().replace(/\s+/g, '_');
+// Customer master types that match an issued-to type; 'customer' searches all customers.
+const CUSTOMER_TYPES = new Set(['builder', 'architect', 'contractor', 'interior_designer']);
 
 const getStatusColor = (status) => {
   const found = STATUS_OPTIONS.find(s => s.value === status);
@@ -64,7 +64,21 @@ const SampleManagement = () => {
   const [companies, setCompanies] = useState([]);
   const [productsByCompany, setProductsByCompany] = useState({});
   const [loadingCompanies, setLoadingCompanies] = useState([]);
+  // Stock rows (one per warehouse + batch) of each selected product: { [productId]: row[] }.
+  const [stockByProduct, setStockByProduct] = useState({});
+  const [loadingStock, setLoadingStock] = useState([]);
+  // What is issued for each selected product: { [productId]: { stockId, quantity } }.
+  const [lines, setLines] = useState({});
+  // Issued To Type list (built-in + used before + added now) and Issued To lookup.
+  const [issuedToTypes, setIssuedToTypes] = useState(DEFAULT_ISSUED_TO_TYPES);
+  const [newType, setNewType] = useState('');
+  const [recipientOptions, setRecipientOptions] = useState([]);
+  const [recipientLoading, setRecipientLoading] = useState(false);
+  const [recipientDetails, setRecipientDetails] = useState(null);
+  const recipientSearchTimer = useRef(null);
+  const pickedRecipient = useRef(null);
   const [form] = Form.useForm();
+  const selectedIssuedToType = Form.useWatch('issuedToType', form);
   const selectedCompanies = Form.useWatch('companies', form) || [];
   const selectedProducts = Form.useWatch('products', form) || [];
 
@@ -136,6 +150,140 @@ const SampleManagement = () => {
     });
   }, [selectedCompanies, productsByCompany, loadingCompanies]);
 
+  // Batches + warehouses of each selected product, from the stock register.
+  useEffect(() => {
+    const missing = selectedProducts.filter(id => !stockByProduct[id] && !loadingStock.includes(id));
+    if (!missing.length) return;
+    setLoadingStock(l => [...l, ...missing]);
+    missing.forEach(async (id) => {
+      let rows = [];
+      try {
+        const res = await api.get('/stock', { params: { product: id, limit: 200 } });
+        rows = (res.data || []).sort((a, b) => (b.availableQty || 0) - (a.availableQty || 0));
+      } catch (err) {
+        message.error(err.message || 'Could not load the stock of this product.');
+      }
+      setStockByProduct(m => ({ ...m, [id]: rows }));
+      // Pre-select the batch with the most available stock; quantity starts at 1.
+      setLines(m => (m[id] ? m : { ...m, [id]: { stockId: rows[0]?._id, quantity: 1 } }));
+      setLoadingStock(l => l.filter(x => x !== id));
+    });
+  }, [selectedProducts, stockByProduct, loadingStock]);
+
+  const updateLine = (productId, patch) => setLines(m => ({ ...m, [productId]: { quantity: 1, ...m[productId], ...patch } }));
+  const productById = (id) => Object.values(productsByCompany).flat().find(p => String(p._id) === id);
+  const stockRowOf = (productId) => (stockByProduct[productId] || []).find(r => r._id === lines[productId]?.stockId);
+
+  const resetIssueForm = () => {
+    form.resetFields();
+    setLines({});
+    setStockByProduct({});
+    setRecipientOptions([]);
+    setRecipientDetails(null);
+    pickedRecipient.current = null;
+  };
+
+  // Types already used on samples, merged with the built-in list.
+  useEffect(() => {
+    if (!modalOpen) return;
+    api.get('/samples/issued-to-types')
+      .then(res => setIssuedToTypes(list => [...new Set([...list, ...(res.data || [])])]))
+      .catch(() => { /* the built-in list still works */ });
+  }, [modalOpen]);
+
+  const addIssuedToType = () => {
+    const value = typeValue(newType);
+    if (!value) return;
+    setIssuedToTypes(list => (list.includes(value) ? list : [...list, value]));
+    form.setFieldValue('issuedToType', value);
+    onIssuedToTypeChange(value);
+    setNewType('');
+  };
+
+  // Issued To suggestions for a type: the dealer / customer master where one fits,
+  // plus anyone a sample of this type was issued to before.
+  const loadRecipients = async (type, search = '') => {
+    if (!type) { setRecipientOptions([]); return; }
+    setRecipientLoading(true);
+    const params = { search: search || undefined, limit: 20 };
+    const fromMaster = async () => {
+      try {
+        if (type === 'dealer') {
+          const res = await api.get('/masters/dealers', { params: { ...params, status: 'active' } });
+          return (res.data || []).map(d => ({
+            key: `dealer-${d._id}`,
+            name: d.businessName,
+            contact: d.mobile || '',
+            dealer: d._id,
+            details: { Code: d.dealerCode, Owner: d.ownerName, Mobile: d.mobile, Email: d.email, City: d.city, GSTIN: d.gstin },
+          }));
+        }
+        if (type === 'customer' || CUSTOMER_TYPES.has(type)) {
+          const res = await api.get('/customers', { params: { ...params, customerType: CUSTOMER_TYPES.has(type) ? type : undefined } });
+          return (res.data || []).map(c => ({
+            key: `customer-${c._id}`,
+            name: c.name,
+            contact: c.contactNumber || '',
+            customer: c._id,
+            details: { Code: c.customerCode, Company: c.companyName, Mobile: c.contactNumber, Email: c.email, City: c.city, Type: typeLabel(c.customerType) },
+          }));
+        }
+      } catch { /* no access to that master: history below still helps */ }
+      return [];
+    };
+    const fromHistory = async () => {
+      try {
+        const res = await api.get('/samples/recipients', { params: { type, search: search || undefined } });
+        return (res.data || []).map(r => ({
+          key: `history-${r.issuedTo}`,
+          name: r.issuedTo,
+          contact: r.issuedToContact || '',
+          dealer: r.dealer,
+          customer: r.customer,
+          details: { Mobile: r.issuedToContact, 'Last sample': r.lastIssued ? dayjs(r.lastIssued).format('DD/MM/YYYY') : '' },
+        }));
+      } catch { return []; }
+    };
+    const [master, history] = await Promise.all([fromMaster(), fromHistory()]);
+    const seen = new Set();
+    const merged = [...master, ...history].filter(r => {
+      const k = String(r.name || '').toLowerCase();
+      if (!k || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    setRecipientOptions(merged);
+    setRecipientLoading(false);
+  };
+
+  const onIssuedToTypeChange = (type) => {
+    form.setFieldsValue({ issuedTo: undefined, issuedToContact: undefined, dealer: undefined, customer: undefined });
+    setRecipientDetails(null);
+    pickedRecipient.current = null;
+    loadRecipients(type);
+  };
+
+  const onRecipientSearch = (text) => {
+    clearTimeout(recipientSearchTimer.current);
+    recipientSearchTimer.current = setTimeout(() => loadRecipients(form.getFieldValue('issuedToType'), text), 300);
+  };
+
+  const onRecipientSelect = (key) => {
+    const r = recipientOptions.find(o => o.key === key);
+    if (!r) return;
+    pickedRecipient.current = r.name;
+    form.setFieldsValue({ issuedTo: r.name, issuedToContact: r.contact, dealer: r.dealer, customer: r.customer });
+    setRecipientDetails(r.details);
+  };
+
+  // Typing a different name drops the link to the dealer / customer picked earlier.
+  const onRecipientTyped = (value) => {
+    if (pickedRecipient.current && value === pickedRecipient.current) return;
+    pickedRecipient.current = null;
+    form.setFieldsValue({ dealer: undefined, customer: undefined });
+    setRecipientDetails(null);
+  };
+
   // Removing a company also removes its products from the selection.
   const onCompaniesChange = (ids) => {
     const keep = new Set(ids.flatMap(id => (productsByCompany[id] || []).map(p => String(p._id))));
@@ -160,7 +308,16 @@ const SampleManagement = () => {
       setLoading(true);
       let ok = 0; const failed = [];
       for (const product of productIds) {
-        try { const res = await api.post('/samples', { ...values, product }); if (res.success) ok++; else failed.push(product); }
+        const row = stockRowOf(product);
+        const payload = {
+          ...values,
+          product,
+          quantity: lines[product]?.quantity || 1,
+          batch: row?.batch || '',
+          shade: row?.shade || '',
+          warehouse: row?.warehouse?._id || undefined,
+        };
+        try { const res = await api.post('/samples', payload); if (res.success) ok++; else failed.push(product); }
         catch { failed.push(product); }
       }
       if (ok) {
@@ -182,7 +339,7 @@ const SampleManagement = () => {
         form.setFieldValue('products', failed);
       } else {
         setModalOpen(false);
-        form.resetFields();
+        resetIssueForm();
       }
     } catch (err) {
       if (err.errorFields) return;
@@ -226,7 +383,7 @@ const SampleManagement = () => {
     { title: 'Issued To', dataIndex: 'issuedTo', key: 'issuedTo', width: 140 },
     {
       title: 'Type', dataIndex: 'issuedToType', key: 'type', width: 100,
-      render: v => v ? <Tag color="geekblue">{v}</Tag> : '-',
+      render: v => v ? <Tag color="geekblue">{typeLabel(v)}</Tag> : '-',
     },
     {
       title: 'Issue Date', dataIndex: 'issueDate', key: 'issueDate', width: 100,
@@ -274,7 +431,7 @@ const SampleManagement = () => {
       {/* Header */}
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-gray-800">Sample Management</h1>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => { form.resetFields(); setModalOpen(true); }}>Issue Sample</Button>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => { resetIssueForm(); setModalOpen(true); }}>Issue Sample</Button>
       </div>
 
       {/* Stats */}
@@ -362,7 +519,7 @@ const SampleManagement = () => {
       <Modal
         title="Issue Sample"
         open={modalOpen}
-        onCancel={() => { setModalOpen(false); form.resetFields(); setProductsByCompany({}); }}
+        onCancel={() => { setModalOpen(false); resetIssueForm(); setProductsByCompany({}); }}
         onOk={handleIssue}
         okText="Issue"
         width={860}
@@ -393,44 +550,128 @@ const SampleManagement = () => {
               notFoundContent={loadingCompanies.length ? 'Loading products...' : 'No products for this company'}
             />
           </Form.Item>
+          {selectedProducts.length > 0 && (
+            <Table
+              className="mb-4"
+              size="small"
+              rowKey="id"
+              pagination={false}
+              scroll={{ y: 240 }}
+              dataSource={selectedProducts.map(id => ({ id }))}
+              columns={[
+                {
+                  title: 'Product', key: 'product',
+                  render: (_, { id }) => {
+                    const p = productById(id);
+                    return p ? <span className="text-xs"><span className="font-mono">{p.productCode}</span> - {p.itemName}</span> : id;
+                  },
+                },
+                {
+                  title: 'Batch', key: 'batch', width: 230,
+                  render: (_, { id }) => {
+                    const rows = stockByProduct[id];
+                    if (!rows) return <span className="text-xs text-gray-400">Loading...</span>;
+                    if (!rows.length) return <span className="text-xs text-orange-500">No stock in this branch</span>;
+                    return (
+                      <Select
+                        size="small" className="w-full"
+                        value={lines[id]?.stockId}
+                        onChange={stockId => updateLine(id, { stockId })}
+                        options={rows.map(r => ({
+                          value: r._id,
+                          label: `${r.batch || 'No batch'} · ${r.warehouse?.name || '-'} · Avl ${r.availableQty ?? 0}`,
+                        }))}
+                      />
+                    );
+                  },
+                },
+                {
+                  title: 'Available', key: 'available', width: 85,
+                  render: (_, { id }) => stockRowOf(id)?.availableQty ?? '-',
+                },
+                {
+                  title: 'Warehouse', key: 'warehouse', width: 130,
+                  render: (_, { id }) => stockRowOf(id)?.warehouse?.name || '-',
+                },
+                {
+                  title: 'Quantity', key: 'quantity', width: 100,
+                  render: (_, { id }) => {
+                    const available = stockRowOf(id)?.availableQty;
+                    const qty = lines[id]?.quantity ?? 1;
+                    return (
+                      <Tooltip title={available !== undefined && qty > available ? `Only ${available} available` : ''}>
+                        <InputNumber
+                          size="small" min={1} className="w-full"
+                          status={available !== undefined && qty > available ? 'warning' : undefined}
+                          value={qty}
+                          onChange={quantity => updateLine(id, { quantity: quantity || 1 })}
+                        />
+                      </Tooltip>
+                    );
+                  },
+                },
+              ]}
+            />
+          )}
           <Row gutter={16}>
-            <Col span={8}>
-              <Form.Item name="shade" label="Shade">
-                <Input />
+            <Col span={12}>
+              <Form.Item name="issuedToType" label="Issued To Type" rules={[{ required: true, message: 'Select a type' }]}>
+                <Select
+                  showSearch optionFilterProp="label" placeholder="Select type"
+                  options={issuedToTypes.map(t => ({ value: t, label: typeLabel(t) }))}
+                  onChange={onIssuedToTypeChange}
+                  popupRender={(menu) => (
+                    <>
+                      {menu}
+                      <Divider style={{ margin: '8px 0' }} />
+                      <Space style={{ padding: '0 8px 4px' }}>
+                        <Input
+                          size="small" placeholder="New type, e.g. Showroom"
+                          value={newType}
+                          onChange={e => setNewType(e.target.value)}
+                          onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') addIssuedToType(); }}
+                        />
+                        <Button size="small" type="link" icon={<PlusOutlined />} onClick={addIssuedToType}>Add</Button>
+                      </Space>
+                    </>
+                  )}
+                />
               </Form.Item>
             </Col>
-          </Row>
-          <Row gutter={16}>
-            <Col span={8}>
-              <Form.Item name="batch" label="Batch">
-                <Input />
-              </Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item name="quantity" label="Quantity">
-                <InputNumber min={1} className="w-full" />
-              </Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item name="warehouse" label="Warehouse">
-                <Input placeholder="Warehouse name" />
-              </Form.Item>
-            </Col>
-          </Row>
-          <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="issuedTo" label="Issued To" rules={[{ required: true, message: 'Required' }]}>
-                <Input placeholder="Name of person/company" />
+                <AutoComplete
+                  placeholder={selectedIssuedToType ? `Search ${typeLabel(selectedIssuedToType).toLowerCase()} or type a new name` : 'Select a type first'}
+                  disabled={!selectedIssuedToType}
+                  onSearch={onRecipientSearch}
+                  onFocus={() => { if (!recipientOptions.length) loadRecipients(selectedIssuedToType); }}
+                  onChange={onRecipientTyped}
+                  onSelect={(_, option) => onRecipientSelect(option.key)}
+                  notFoundContent={recipientLoading ? 'Searching...' : null}
+                  options={recipientOptions.map(r => ({
+                    key: r.key,
+                    value: r.name,
+                    label: (
+                      <div className="flex justify-between gap-2">
+                        <span>{r.name}</span>
+                        <span className="text-xs text-gray-400">{r.contact}</span>
+                      </div>
+                    ),
+                  }))}
+                />
               </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item name="issuedToType" label="Issued To Type" rules={[{ required: true }]}>
-                <Select placeholder="Select type">
-                  {ISSUED_TO_TYPES.map(t => <Option key={t.value} value={t.value}>{t.label}</Option>)}
-                </Select>
-              </Form.Item>
+              <Form.Item name="dealer" hidden><Input /></Form.Item>
+              <Form.Item name="customer" hidden><Input /></Form.Item>
             </Col>
           </Row>
+          {recipientDetails && (
+            <Descriptions
+              size="small" bordered column={3} className="mb-4"
+              items={Object.entries(recipientDetails)
+                .filter(([, v]) => v)
+                .map(([label, v]) => ({ key: label, label, children: v }))}
+            />
+          )}
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="issuedToContact" label="Contact Number">

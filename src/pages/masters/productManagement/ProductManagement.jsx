@@ -2715,6 +2715,8 @@ export default function ProductManagement({
   // without a company are listed under "Unassigned" so they are never lost.
   const companyView = mode !== 'external'
   const UNASSIGNED = '__unassigned__'
+  // "All Companies": every company's products in one list.
+  const ALL_COMPANIES = '__all__'
   const [company, setCompany] = useState('')
   const brandIdOfProduct = (p) => String(p.brand_id?._id || p.brand_id || '')
   const companyOptions = useMemo(() => {
@@ -2733,18 +2735,23 @@ export default function ProductManagement({
     const bdmBrand = brands.find(b => isBdm(b.name))
     if (bdmBrand && !opts.some(o => o.value === String(bdmBrand._id || bdmBrand.id))) opts.unshift({ value: String(bdmBrand._id || bdmBrand.id), name: bdmBrand.name, count: 0 })
     if (counts.get(UNASSIGNED)) opts.push({ value: UNASSIGNED, name: 'Unassigned (no company)', count: counts.get(UNASSIGNED) })
+    if (opts.length) opts.unshift({ value: ALL_COMPANIES, name: 'All Companies', count: catalogProducts.length })
     return opts
   }, [companyView, brands, catalogProducts]) // eslint-disable-line react-hooks/exhaustive-deps
   // Default: BDM. If the chosen company disappears (e.g. its last product deleted), go back to BDM.
   useEffect(() => {
     if (!companyView || !companyOptions.length) return
     if (company && companyOptions.some(o => o.value === company)) return
-    setCompany(companyOptions[0].value)
+    // Default stays the first real company (BDM), not "All Companies".
+    setCompany((companyOptions.find(o => o.value !== ALL_COMPANIES) || companyOptions[0]).value)
   }, [companyView, companyOptions, company])
   const selectedCompany = companyOptions.find(o => o.value === company) || null
+  const showingAllCompanies = company === ALL_COMPANIES
   // The rest of the page (stats, filters, table) only ever sees the selected company's products.
   const companyProducts = companyView
-    ? (company ? catalogProducts.filter(p => (brandIdOfProduct(p) || UNASSIGNED) === company) : [])
+    ? (showingAllCompanies
+      ? catalogProducts
+      : company ? catalogProducts.filter(p => (brandIdOfProduct(p) || UNASSIGNED) === company) : [])
     : catalogProducts
   const productTableLoading = isSuperAdmin ? adminLoading : loadingData
   const currentCompanyId = user?.company_id?._id || user?.company_id || ''
@@ -3120,13 +3127,15 @@ export default function ProductManagement({
             {companyOptions.map(o => <option key={o.value} value={o.value}>{o.name} ({o.count})</option>)}
           </select>
           <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-            {selectedCompany
-              ? <>Showing only <b style={{ color: 'var(--text)' }}>{selectedCompany.name}</b> products: {selectedCompany.count}.{companyOptions.length > 1 ? ` ${companyOptions.length - 1} other compan${companyOptions.length - 1 === 1 ? 'y is' : 'ies are'} hidden.` : ''}</>
+            {showingAllCompanies
+              ? <>Showing <b style={{ color: 'var(--text)' }}>all companies</b>: {selectedCompany?.count || 0} products from {companyOptions.length - 1} compan{companyOptions.length - 1 === 1 ? 'y' : 'ies'}.</>
+              : selectedCompany
+              ? <>Showing only <b style={{ color: 'var(--text)' }}>{selectedCompany.name}</b> products: {selectedCompany.count}.{companyOptions.length > 2 ? ` ${companyOptions.length - 2} other compan${companyOptions.length - 2 === 1 ? 'y is' : 'ies are'} hidden.` : ''}</>
               : 'Add or import products to see them here, company by company.'}
           </span>
-          {companyOptions.length > 1 && (
+          {companyOptions.length > 2 && (
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginLeft: 'auto' }}>
-              {companyOptions.slice(0, 8).map(o => (
+              {companyOptions.slice(0, 9).map(o => (
                 <button
                   key={o.value}
                   type="button"
@@ -3223,8 +3232,9 @@ export default function ProductManagement({
               opts={ownerOpts} />
           )}
 
-          {/* On the main page the company selector above replaces the brand filter. */}
-          {!companyView && (
+          {/* On the main page the company selector above replaces the brand filter,
+              except under "All Companies", where narrowing by brand is still useful. */}
+          {(!companyView || showingAllCompanies) && (
             <FS val={filterBrand} setVal={setFilterBrand} ph="Brand"
               opts={brandOpts} />
           )}
