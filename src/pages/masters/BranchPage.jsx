@@ -66,6 +66,27 @@ const BranchPage = () => {
 
   useEffect(() => { load(1, pagination.pageSize); }, [load]);
 
+  // Company → branch tax identity. Address and city stay manual.
+  const fillFromCompany = async (companyId) => {
+    let company = companies.find((item) => item._id === companyId);
+    if (!company) return;
+    // An older backend's lookup has no PAN / state / PIN; read the full company record then.
+    if (company.pan === undefined) {
+      try {
+        const response = await masterService.getCompany(companyId);
+        company = { ...company, ...(response.data || {}) };
+      } catch { /* fill what the lookup has */ }
+    }
+    form.setFieldsValue({
+      legalName: company.legalName || '',
+      gstin: company.gstin || '',
+      pan: company.pan || '',
+      state: company.state || undefined,
+      stateCode: company.stateCode || '',
+      pinCode: company.pinCode || '',
+    });
+  };
+
   const showCreate = () => {
     setEditing(null);
     form.setFieldsValue(initialValues);
@@ -80,7 +101,7 @@ const BranchPage = () => {
       form.setFieldsValue({
         ...initialValues,
         ...branch,
-        companies: (branch.companies || []).map((company) => company?._id || company),
+        company: (branch.companies || []).map((company) => company?._id || company)[0],
         fiscalYearStartMonth: branch.settings?.fiscalYearStartMonth || 4,
         timezone: branch.settings?.timezone || 'Asia/Kolkata',
         invoiceTerms: branch.settings?.invoiceTerms || '',
@@ -95,7 +116,9 @@ const BranchPage = () => {
     try {
       const values = await form.validateFields();
       setSaving(true);
-      const { fiscalYearStartMonth, timezone, invoiceTerms, ...branch } = values;
+      const { fiscalYearStartMonth, timezone, invoiceTerms, company, ...branch } = values;
+      // One company per branch in this form; the backend stores it as a list.
+      branch.companies = company ? [company] : [];
       // Inventory alert thresholds are not edited here. Omitting `inventory` leaves
       // any stored values untouched; new branches get the BranchSettings defaults.
       const payload = {
@@ -266,20 +289,20 @@ const BranchPage = () => {
             <Col span={8}><Form.Item name="status" label="Status"><Select options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }]} /></Form.Item></Col>
           </Row>
           <Form.Item
-            name="companies"
-            label="Companies"
-            extra="Companies that operate from this branch. Users can be assigned this branch only under these companies."
+            name="company"
+            label="Company"
+            extra="Picking a company fills Legal Name, GSTIN, PAN, State and PIN Code from the Company master. Enter the branch address yourself."
           >
             <Select
-              mode="multiple"
               allowClear
               showSearch
               optionFilterProp="label"
-              placeholder="Select companies"
+              placeholder="Select company"
               options={companies.map((company) => ({
                 value: company._id,
                 label: company.tradeName ? `${company.legalName} (${company.tradeName})` : company.legalName,
               }))}
+              onChange={fillFromCompany}
             />
           </Form.Item>
           <Row gutter={16}>
