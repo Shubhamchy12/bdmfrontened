@@ -96,7 +96,7 @@ const menuConfig = {
     icon: Package,
     hasSubmenu: true,
     group: 'Setup',
-    modulePermissions: ['product.master', 'price.list', 'dealer.discounts', 'category.setup', 'dealer.type', 'dealer.category', 'expense.category', 'region.master', 'route.master', 'company.master', 'branch.master', 'warehouse.master', 'vehicle.master', 'dealer.master', 'customer.master', 'supplier.master', 'wallet.manage', 'stock.view'],
+    modulePermissions: ['product.master', 'price.list', 'dealer.discounts', 'category.setup', 'dealer.type', 'dealer.category', 'region.master', 'route.master', 'company.master', 'branch.master', 'warehouse.master', 'vehicle.master', 'dealer.master', 'customer.master', 'supplier.master', 'stock.view'],
     items: [
       {
         id: 'masters-products',
@@ -146,16 +146,6 @@ const menuConfig = {
           { id: 'region-master', title: 'Region Master', icon: MapPinCheck, path: '/masters/regions', permission: 'region.master' },
           { id: 'route-master', title: 'Route Master', icon: MapPin, path: '/masters/routes', permission: 'route.master' },
           { id: 'vehicle-master', title: 'Vehicle Master', icon: Truck, path: '/masters/vehicles', permission: 'vehicle.master' },
-        ],
-      },
-      {
-        id: 'masters-money',
-        title: 'Expenses & Wallets',
-        icon: Wallet,
-        hasSubmenu: true,
-        items: [
-          { id: 'expense-category', title: 'Expense Category', icon: Wallet, path: '/masters/expense-category', permission: 'expense.category' },
-          { id: 'bdm-cash-wallet', title: 'BDM Cash Wallets', icon: Wallet, path: '/masters/wallets', permission: 'wallet.manage' },
         ],
       },
     ],
@@ -328,7 +318,7 @@ const menuConfig = {
     icon: FileText,
     hasSubmenu: true,
     group: 'Finance',
-    modulePermissions: ['finance.management', 'dealer.ledger', 'supplier.ledger', 'cheque.view', 'reconciliation'],
+    modulePermissions: ['finance.management', 'dealer.ledger', 'supplier.ledger', 'cheque.view', 'reconciliation', 'expense.category', 'wallet.manage'],
     items: [
       {
         id: 'finance-books',
@@ -353,6 +343,16 @@ const menuConfig = {
           { id: 'cash-bank-book', title: 'Cash/Bank Book', icon: Wallet, path: '/finance/cash-bank-book', permission: 'finance.management' },
           { id: 'cheque-management', title: 'Cheque Management', icon: FileCheck, path: '/finance/cheque-management', permission: 'cheque.view' },
           { id: 'auto-reconciliation', title: 'Bank Reconciliation', icon: RefreshCw, path: '/finance/bank-reconciliation', permission: 'reconciliation' },
+        ],
+      },
+      {
+        id: 'finance-money',
+        title: 'Expenses & Wallets',
+        icon: Wallet,
+        hasSubmenu: true,
+        items: [
+          { id: 'expense-category', title: 'Expense Category', icon: Wallet, path: '/masters/expense-category', permission: 'expense.category' },
+          { id: 'bdm-cash-wallet', title: 'BDM Cash Wallets', icon: Wallet, path: '/masters/wallets', permission: 'wallet.manage' },
         ],
       },
       { id: 'credit-days-monitor', title: 'Credit Days Monitor', icon: Calendar, path: '/finance/credit-days-monitor', permission: 'finance.management' },
