@@ -599,12 +599,12 @@ const UserManagement = () => {
     {
       title: 'User',
       key: 'user',
-      width: 260,
+      width: '19%',
       // Fixed width with wrapping so a long email stays inside its own cell
       // instead of running into the Phone column.
       render: (_, record) => (
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#FF5F03]/10 text-sm font-semibold text-[#FF5F03]">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FF5F03]/10 text-sm font-semibold text-[#FF5F03]">
             {record.name?.charAt(0)?.toUpperCase()}
           </div>
           <div className="min-w-0">
@@ -614,13 +614,17 @@ const UserManagement = () => {
         </div>
       ),
     },
-    { title: 'Phone', dataIndex: 'phone', key: 'phone', width: 120 },
+    { title: 'Phone', dataIndex: 'phone', key: 'phone', width: '9%' },
     {
       title: 'Role',
       dataIndex: 'role',
       key: 'role',
+      width: '9%',
       render: (role) => (
-        <Tag color={roleInfo[role]?.color || 'default'}>
+        <Tag
+          color={roleInfo[role]?.color || 'default'}
+          style={{ whiteSpace: 'normal', wordBreak: 'break-word', maxWidth: '100%', height: 'auto', lineHeight: '18px', padding: '1px 6px', marginInlineEnd: 0 }}
+        >
           {roleInfo[role]?.name || role}
         </Tag>
       ),
@@ -628,6 +632,7 @@ const UserManagement = () => {
     {
       title: 'Branches',
       key: 'branches',
+      width: '12%',
       render: (_, record) => {
         const assigned = record.assignedBranches || [];
         if (!assigned.length) return <span className="text-xs text-amber-600">Not assigned</span>;
@@ -644,13 +649,14 @@ const UserManagement = () => {
     {
       title: 'Companies',
       key: 'companies',
+      width: '15%',
       render: (_, record) => {
         const assigned = record.assignedCompanies || [];
         if (!assigned.length) return <span className="text-xs text-amber-600">Not assigned</span>;
         return (
           <Space size={[0, 4]} wrap>
             {assigned.slice(0, 2).map((company) => (
-              <Tag key={company._id || company}>{company.tradeName || company.legalName || company}</Tag>
+              <Tag key={company._id || company} style={{ whiteSpace: 'normal', wordBreak: 'break-word', maxWidth: '100%', height: 'auto', lineHeight: '18px', padding: '1px 6px', marginInlineEnd: 0 }}>{company.tradeName || company.legalName || company}</Tag>
             ))}
             {assigned.length > 2 && <Tag>+{assigned.length - 2}</Tag>}
           </Space>
@@ -660,6 +666,7 @@ const UserManagement = () => {
     {
       title: 'Permissions',
       key: 'permissions',
+      width: '12%',
       render: (_, record) => {
         const granted = record.permissions || [];
         const unrestricted = granted.includes('*');
@@ -699,12 +706,14 @@ const UserManagement = () => {
       title: 'Status',
       dataIndex: 'status',
       key: 'status',
+      width: '6%',
       render: (status) => <Tag color={status === 'Active' ? 'green' : 'red'}>{status}</Tag>,
     },
     {
       title: 'Last Login',
       dataIndex: 'lastLogin',
       key: 'lastLogin',
+      width: '8%',
       render: (date) => (
         <span className="text-xs text-gray-500">
           {date ? new Date(date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Never'}
@@ -714,10 +723,9 @@ const UserManagement = () => {
     {
       title: 'Actions',
       key: 'actions',
-      width: 180,
-      fixed: 'right',
+      width: '10%',
       render: (_, record) => (
-        <Space>
+        <Space size={0} wrap>
           <Tooltip title="Edit">
             <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openUserModal(record)} />
           </Tooltip>
@@ -837,8 +845,8 @@ const UserManagement = () => {
             showTotal: (total, range) => `${range[0]}-${range[1]} of ${total} users`,
           }}
           onChange={(page) => fetchUsers(page.current, page.pageSize)}
-          scroll={{ x: 1250 }}
-          size="middle"
+          tableLayout="fixed"
+          size="small"
         />
       </div>
 

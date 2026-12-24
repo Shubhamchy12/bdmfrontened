@@ -149,7 +149,7 @@ const Sidebar = ({ onClose }) => {
       <div>
         <div
           className={`
-            flex items-center justify-between px-3 py-2 mx-2 rounded-lg cursor-pointer transition-all duration-200
+            flex items-center justify-between pl-3 pr-4 py-1 ml-2 mr-4 rounded-lg cursor-pointer transition-all duration-200
             ${
               isActive
                 ? 'bg-[#FF5F03]/10 text-[#FF5F03] border-r-2 border-[#FF5F03]'
@@ -165,14 +165,14 @@ const Sidebar = ({ onClose }) => {
             }
           }}
         >
-          <div className="flex items-center space-x-3">
+          <div className="flex items-center space-x-2.5">
             {Icon && (
               <Icon
-                size={18}
+                size={16}
                 className={isActive ? 'text-[#FF5F03]' : 'text-gray-500'}
               />
             )}
-            <span className="text-sm font-medium">{item.title}</span>
+            <span className="text-[13px] font-medium leading-5">{item.title}</span>
           </div>
           {item.hasSubmenu && (
             <div className="transition-transform duration-200">
@@ -186,7 +186,7 @@ const Sidebar = ({ onClose }) => {
         </div>
 
         {item.hasSubmenu && isExpanded && (
-          <div className="mt-1 mb-2">
+          <div className="mt-0.5 mb-1">
             {item.items &&
               item.items.map((subItem) => (
                 <MenuItem key={subItem.id} item={subItem} level={level + 1} />
@@ -228,8 +228,8 @@ const Sidebar = ({ onClose }) => {
       </div>
 
       {/* Module search */}
-      <div className="px-3 pt-3">
-        <div className="flex items-center gap-2 px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus-within:border-[#FF5F03]">
+      <div className="px-3 pt-2">
+        <div className="flex items-center gap-2 px-3 py-1.5 bg-gray-50 border border-gray-200 rounded-lg focus-within:border-[#FF5F03]">
           <Search size={15} className="text-gray-400 shrink-0" />
           <input
             type="text"
@@ -253,8 +253,8 @@ const Sidebar = ({ onClose }) => {
       </div>
 
       {/* Navigation Menu */}
-      <div className="flex-1 py-4 overflow-y-auto">
-        <nav className="space-y-1">
+      <div className="flex-1 py-2 overflow-y-auto">
+        <nav className="space-y-0">
           {visibleSections.length === 0 ? (
             <p className="px-5 text-sm text-gray-400">No modules match “{search.trim()}”.</p>
           ) : (
@@ -266,7 +266,7 @@ const Sidebar = ({ onClose }) => {
               return (
                 <div key={section.id}>
                   {showHeading && (
-                    <p className={`px-5 pb-1 text-[11px] font-semibold tracking-wider text-gray-400 uppercase ${index > 0 ? 'pt-4' : 'pt-1'}`}>
+                    <p className={`px-5 pb-0.5 text-[10px] font-semibold tracking-wider text-gray-400 uppercase ${index > 0 ? 'pt-2' : 'pt-0.5'}`}>
                       {section.group}
                     </p>
                   )}
@@ -279,7 +279,7 @@ const Sidebar = ({ onClose }) => {
       </div>
 
       {/* Logout */}
-      <div className="p-4 border-t border-gray-200">
+      <div className="px-4 py-2 border-t border-gray-200">
         <button
           onClick={handleLogout}
           className="flex items-center w-full p-2 space-x-2 text-sm text-red-600 transition-colors rounded-lg hover:text-red-700 hover:bg-red-50 border-0 outline-none"
