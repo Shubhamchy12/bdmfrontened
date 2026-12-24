@@ -19,6 +19,7 @@ import {
   message,
 } from 'antd';
 import {
+  CheckCircleOutlined,
   DeleteOutlined,
   EditOutlined,
   ExclamationCircleOutlined,
@@ -422,6 +423,16 @@ const UserManagement = () => {
     }
   };
 
+  const handleReactivate = async (record) => {
+    try {
+      const response = await userService.reactivateUser(record._id);
+      message.success(response.message || 'User reactivated');
+      fetchUsers(pagination.current, pagination.pageSize);
+    } catch (error) {
+      message.error(error.message || 'Failed to reactivate user');
+    }
+  };
+
   // Permanent deletion is only offered for accounts that are already switched off.
   // The server also refuses when business records still reference the user.
   const confirmPermanentDelete = (record) => {
@@ -755,7 +766,20 @@ const UserManagement = () => {
               />
             </Tooltip>
           )}
-          {record._id !== currentUser?._id && (
+          {record._id !== currentUser?._id && record.status !== 'Active' && (
+            <Popconfirm
+              title="Activate this user again?"
+              description="The user can sign in again with their existing password."
+              onConfirm={() => handleReactivate(record)}
+              okText="Activate"
+              cancelText="Cancel"
+            >
+              <Tooltip title="Activate">
+                <Button type="text" size="small" icon={<CheckCircleOutlined />} className="text-green-600" />
+              </Tooltip>
+            </Popconfirm>
+          )}
+          {record._id !== currentUser?._id && record.status === 'Active' && (
             <Popconfirm
               title="Deactivate this user?"
               description="The account is disabled and signed out everywhere. No records are deleted."
@@ -864,13 +888,6 @@ const UserManagement = () => {
         destroyOnHidden
       >
         <Form form={form} layout="vertical" className="mt-4">
-          <Alert
-            className="mb-2"
-            type="info"
-            showIcon
-            message="Application account access is managed here"
-            description="Application login, roles, permissions, branches, and warehouse access are managed in User Management. HRMS stores employee details only."
-          />
           <Divider orientation="left">Account &amp; Application Access</Divider>
           <div className="grid grid-cols-1 gap-0 md:grid-cols-2 md:gap-4">
             <Form.Item name="name" label="Full Name" rules={[{ required: true, message: 'Name is required' }]}><Input /></Form.Item>

@@ -14,6 +14,9 @@ const userService = {
   // Deactivation needs a reason, and returns 409 with a dealer list when the target
   // still holds dealers — the caller must pass a handover decision to proceed.
   deactivateUser: (id, data) => api.delete(`/users/${id}`, { data }),
+  // Turns a deactivated account back on. The server refuses it when the linked
+  // employee is Inactive or Terminated.
+  reactivateUser: (id) => api.put(`/users/${id}`, { status: 'Active' }),
 
   // Role & permission insight (read-only analysis over the permission model)
   getRoleCatalogue: () => api.get('/users/roles'),
