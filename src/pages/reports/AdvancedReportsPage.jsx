@@ -64,7 +64,7 @@ const AdvancedReportsPage = () => {
       <div className="flex justify-between items-center mb-5">
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Advanced Reports</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Profitability, dealer performance, sales executive performance</p>
+          <p className="text-sm text-gray-500 mt-0.5">Profitability, dealer performance, market executive performance</p>
         </div>
         <Space>
           <Input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} className="w-36" />
@@ -111,7 +111,7 @@ const AdvancedReportsPage = () => {
           <Table columns={dealerColumns} dataSource={data || []} rowKey="_id" size="middle" loading={loading}
             pagination={{ pageSize: 20, showTotal: (t) => `${t} dealers` }} />
         )},
-        { key: 'se', label: <span><UserOutlined /> SE Performance</span>, children: (
+        { key: 'se', label: <span><UserOutlined /> Market Executive Performance</span>, children: (
           <Table columns={seColumns} dataSource={data || []} rowKey="_id" size="middle" loading={loading}
             pagination={{ pageSize: 20 }} />
         )},

@@ -204,7 +204,7 @@ export default function SEDealerAssignment() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
         <div>
           <Title level={4} style={{ margin: 0, color: '#FF5F03' }}>SE Dealer Assignment</Title>
-          <Text type="secondary">Assign dealers to sales executives — a dealer's branch, chat and order requests all route through this</Text>
+          <Text type="secondary">Assign dealers to market executives — a dealer's branch, chat and order requests all route through this</Text>
         </div>
         <Space>
           {selectedRowKeys.length ? (
@@ -225,7 +225,7 @@ export default function SEDealerAssignment() {
           style={{ marginBottom: 16 }}
           message="Some dealers are pointing at an executive who cannot log in"
           description={[
-            summary.strandedOnInactive ? `${summary.strandedOnInactive} dealer(s) are assigned to an inactive Sales Executive.` : null,
+            summary.strandedOnInactive ? `${summary.strandedOnInactive} dealer(s) are assigned to an inactive Market Executive.` : null,
             summary.orphaned ? `${summary.orphaned} dealer(s) reference a user that no longer exists.` : null,
             'Their order requests and chat will not reach anyone until they are reassigned.',
           ].filter(Boolean).join(' ')}
@@ -237,7 +237,7 @@ export default function SEDealerAssignment() {
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          message={`${summary.unassigned} dealer(s) have no Sales Executive`}
+          message={`${summary.unassigned} dealer(s) have no Market Executive`}
           description="Without one they have no branch, so they cannot submit order requests or use chat in the dealer app."
         />
       ) : null}
@@ -324,9 +324,9 @@ export default function SEDealerAssignment() {
         okText="Save Assignment"
         okButtonProps={{ style: { background: '#FF5F03', borderColor: '#FF5F03' } }}
       >
-        <div style={{ marginBottom: 8 }}><Text strong>Sales Executive</Text></div>
+        <div style={{ marginBottom: 8 }}><Text strong>Market Executive</Text></div>
         <Select value={selectedSE} onChange={setSelectedSE} style={{ width: '100%' }}
-          placeholder="Choose a sales executive..." allowClear showSearch optionFilterProp="children">
+          placeholder="Choose a market executive..." allowClear showSearch optionFilterProp="children">
           {/* The options list only holds active executives, so a dealer sitting on
               an inactive one would otherwise render as a raw id. Show it, disabled,
               so the current state is readable and can only be changed away from. */}
@@ -358,7 +358,7 @@ export default function SEDealerAssignment() {
       >
         <div style={{ marginBottom: 8 }}><Text strong>Move them to</Text></div>
         <Select value={bulkSE} onChange={setBulkSE} style={{ width: '100%' }}
-          placeholder="Choose a sales executive..." allowClear showSearch optionFilterProp="children">
+          placeholder="Choose a market executive..." allowClear showSearch optionFilterProp="children">
           {salesExecs.map(se => (
             <Option key={se._id} value={se._id}><UserOutlined /> {se.name}</Option>
           ))}

@@ -157,7 +157,7 @@ export default function FieldLayout({ children }) {
         <aside className="sticky top-0 hidden h-screen w-60 flex-shrink-0 overflow-y-auto border-r border-gray-200 bg-white p-3 lg:block">
           <div className="mb-4 px-2">
             <div className="text-lg font-bold text-[#FF5F03]">BDM Field</div>
-            <div className="truncate text-xs text-gray-500">{user?.name} · Sales Executive</div>
+            <div className="truncate text-xs text-gray-500">{user?.name} · Market Executive</div>
           </div>
           <nav className="space-y-0.5">{sections.map((s) => navItem(s))}</nav>
         </aside>

@@ -137,8 +137,8 @@ export default function SEManagement() {
     <div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <Title level={4} style={{ margin: 0, color: BRAND }}>Sales Executive Management</Title>
-          <Text type="secondary">Attendance, visits, distance and results for every sales executive.</Text>
+          <Title level={4} style={{ margin: 0, color: BRAND }}>Market Executive Management</Title>
+          <Text type="secondary">Attendance, visits, distance and results for every market executive.</Text>
         </div>
         <Space wrap>
           <DatePicker value={day} allowClear={false} format="ddd, DD MMM YYYY" disabledDate={(d) => d && d.isAfter(dayjs().endOf('day'))}

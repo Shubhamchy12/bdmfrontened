@@ -880,7 +880,7 @@ const QuotationManager = () => {
                     value={filters.createdBy || undefined}
                     onChange={value => updateFilter('createdBy', value || '')}
                     allowClear showSearch optionFilterProp="label" loading={filterLookupsLoading}
-                    placeholder="Select sales executive" className="w-full"
+                    placeholder="Select market executive" className="w-full"
                     options={filterLookups.creators.map(user => ({ value: user._id, label: user.phone ? `${user.name} · ${user.phone}` : user.name }))}
                   />
                 </Col>
@@ -1029,6 +1029,98 @@ export const LegacyCreateQuotationModal = ({ open, onClose, onSuccess }) => {
   const [productLoading, setProductLoading] = useState({});
   // Per-row debounce timers — useRef so clearing never triggers re-render
   const productSearchTimers = useRef({});
+
+  // Company first, then its products. Companies are the Brand master (BDM TILES,
+  // Parryware, ...), as on Product Master. Products are loaded per company with the
+  // rate and stock for the current customer type.
+  const [companyOptions, setCompanyOptions] = useState([]);
+  const [selectedCompanies, setSelectedCompanies] = useState([]);
+  const [productsByCompany, setProductsByCompany] = useState({});
+  const [loadingCompanies, setLoadingCompanies] = useState([]);
+
+  useEffect(() => {
+    if (!open || companyOptions.length) return;
+    productService.getFilterOptions()
+      .then(res => {
+        const list = (res?.data?.brands || []).map(b => ({ value: String(b._id), label: b.name }));
+        list.sort((a, b) => (/^bdm\b/i.test(b.label) - /^bdm\b/i.test(a.label)) || a.label.localeCompare(b.label));
+        setCompanyOptions(list);
+      })
+      .catch(() => message.error('Could not load the company list.'));
+  }, [open, companyOptions.length]);
+
+  // Rates depend on the customer type, so a change reloads every company's products.
+  useEffect(() => { setProductsByCompany({}); }, [form.customerType]);
+
+  useEffect(() => {
+    if (!open) return;
+    const missing = selectedCompanies.filter(id => !productsByCompany[id] && !loadingCompanies.includes(id));
+    if (!missing.length) return;
+    setLoadingCompanies(list => [...list, ...missing]);
+    missing.forEach(async (brandId) => {
+      try {
+        const all = [];
+        // The search API returns at most 50 per page.
+        for (let page = 1; page <= 40; page += 1) {
+          const res = await salesService.searchProducts({ q: '', page, limit: 50, brand: brandId, dealerType: form.customerType || 'dealer' });
+          const batch = res?.data || [];
+          all.push(...batch);
+          if (batch.length < 50) break;
+        }
+        setProductsByCompany(map => ({ ...map, [brandId]: all }));
+      } catch (err) {
+        message.error(err.message || 'Could not load the products of this company.');
+        setProductsByCompany(map => ({ ...map, [brandId]: [] }));
+      } finally {
+        setLoadingCompanies(list => list.filter(id => id !== brandId));
+      }
+    });
+  }, [open, selectedCompanies, productsByCompany, loadingCompanies, form.customerType]);
+
+  const companyProductById = (id) => Object.values(productsByCompany).flat().find(p => String(p._id) === String(id));
+  const companyOfProduct = (id) => Object.keys(productsByCompany)
+    .find(brandId => productsByCompany[brandId].some(p => String(p._id) === String(id)));
+  // The products picker mirrors the item rows: picking adds a row, unpicking removes it.
+  const pickedProductIds = items.filter(item => item.product).map(item => String(item.product));
+
+  const onPickedProductsChange = (ids) => {
+    const next = new Set(ids.map(String));
+    const current = new Set(pickedProductIds);
+    const added = [...next].filter(id => !current.has(id)).map(companyProductById).filter(Boolean);
+    const removed = new Set([...current].filter(id => !next.has(id)));
+    if (removed.size) setItems(prev => prev.filter(item => !removed.has(String(item.product))));
+    if (added.length) handleProductsFromModal(added);
+  };
+
+  // Removing a company also removes its products from the quotation.
+  const onCompaniesChange = (ids) => {
+    const dropped = selectedCompanies.filter(id => !ids.includes(id));
+    if (dropped.length) {
+      const droppedProducts = new Set(dropped.flatMap(id => (productsByCompany[id] || []).map(p => String(p._id))));
+      setItems(prev => {
+        const kept = prev.filter(item => !droppedProducts.has(String(item.product)));
+        return kept.length ? kept : [{ product: '', productName: '', productCode: '', shade: '', batch: '', quantity: 1, unit: 'Box', rate: 0, discount: 0, discountType: 'flat', gstPercentage: 18 }];
+      });
+    }
+    setSelectedCompanies(ids);
+  };
+
+  const companyProductOptions = selectedCompanies
+    .filter(id => productsByCompany[id])
+    .map(id => ({
+      label: `${companyOptions.find(c => c.value === id)?.label || 'Company'} (${productsByCompany[id].length})`,
+      options: productsByCompany[id].map(p => {
+        // Same rate the row will get (see handleProductsFromModal).
+        const rateField = { dealer: 'dealerRate', wholesaler: 'wholesaleRate', retail: 'retailRate', distributor: 'distributorRate', builder: 'builderRate' }[form.customerType] || 'dealerRate';
+        const rate = p[rateField] || p.dealerRate || p.mrp || 0;
+        return {
+          value: String(p._id),
+          label: `${p.productCode || ''} - ${p.itemName || ''}${p.tileSize ? ` (${p.tileSize})` : ''}`,
+          rate,
+          stock: p.stockAvailable || 0,
+        };
+      }),
+    }));
 
   useEffect(() => {
     if (open) {
@@ -1179,6 +1271,8 @@ export const LegacyCreateQuotationModal = ({ open, onClose, onSuccess }) => {
     });
     setItems([{ product: '', productName: '', productCode: '', shade: '', batch: '', quantity: 1, unit: 'Box', rate: 0, discount: 0, discountType: 'flat', gstPercentage: 18 }]);
     setProductSearches({}); setProductResults({});
+    setSelectedCompanies([]);
+    setProductsByCompany({});
     onClose();
   };
 
@@ -1243,6 +1337,53 @@ export const LegacyCreateQuotationModal = ({ open, onClose, onSuccess }) => {
             <Input type="date" value={form.validUntil}
               onChange={e => setForm(f => ({ ...f, validUntil: e.target.value }))} />
           </div>
+        </div>
+
+        {/* Company first, then that company's products */}
+        <div className="rounded-lg border border-orange-100 bg-orange-50/40 p-3">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(240px,1fr)_minmax(320px,2fr)] gap-3">
+            <div>
+              <label className="text-xs font-semibold text-gray-600 block mb-1">1. Company</label>
+              <Select
+                mode="multiple" allowClear showSearch optionFilterProp="label" maxTagCount="responsive"
+                className="w-full" size="large"
+                placeholder="Pick one or more companies (BDM TILES, Parryware ...)"
+                options={companyOptions}
+                value={selectedCompanies}
+                onChange={onCompaniesChange}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-gray-600 block mb-1">
+                2. Products{pickedProductIds.length ? ` (${pickedProductIds.length} in quotation)` : ''}
+              </label>
+              <Select
+                mode="multiple" allowClear showSearch optionFilterProp="label" maxTagCount="responsive"
+                className="w-full" size="large"
+                placeholder={selectedCompanies.length ? 'Search by code or name, pick as many as needed' : 'Pick a company first'}
+                disabled={!selectedCompanies.length}
+                loading={loadingCompanies.length > 0}
+                notFoundContent={loadingCompanies.length ? 'Loading products...' : 'No products for this company'}
+                options={companyProductOptions}
+                value={pickedProductIds.filter(id => companyOfProduct(id))}
+                onChange={(ids) => onPickedProductsChange([
+                  // Rows added another way (row search, Browse, Manual) are not in this picker; keep them.
+                  ...pickedProductIds.filter(id => !companyOfProduct(id)),
+                  ...ids,
+                ])}
+                optionRender={(option) => (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="truncate">{option.data.label}</span>
+                    <span className="shrink-0 text-[11px]">
+                      <b className="text-[#FF5F03]">₹{Number(option.data.rate || 0).toLocaleString('en-IN')}</b>
+                      <span className={`ml-2 ${option.data.stock > 0 ? 'text-green-600' : 'text-red-500'}`}>Stock {option.data.stock}</span>
+                    </span>
+                  </div>
+                )}
+              />
+            </div>
+          </div>
+          <div className="text-[11px] text-gray-500 mt-1.5">Picked products are added to the table below with their rate. Unpick a product or a company to remove its rows.</div>
         </div>
 
         {/* Items */}

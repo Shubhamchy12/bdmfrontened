@@ -137,7 +137,7 @@ export default function SERoutePlan() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
         <div>
           <Title level={4} style={{ margin: 0, color: '#FF5F03' }}>SE Route Plan</Title>
-          <Text type="secondary">Sales executive route assignments and visiting schedules</Text>
+          <Text type="secondary">Market executive route assignments and visiting schedules</Text>
         </div>
         <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>Refresh</Button>
       </div>
@@ -160,7 +160,7 @@ export default function SERoutePlan() {
         </Col>
         <Col xs={12} sm={8}>
           <Card bordered={false} style={{ background: '#f0f5ff', border: '1px solid #597ef7' }}>
-            <Statistic title="Sales Executives" value={salesExecs.length} valueStyle={{ color: '#597ef7' }} />
+            <Statistic title="Market Executives" value={salesExecs.length} valueStyle={{ color: '#597ef7' }} />
           </Card>
         </Col>
       </Row>
@@ -178,8 +178,8 @@ export default function SERoutePlan() {
             />
           </Col>
           <Col xs={24} sm={8}>
-            <Select value={seFilter} onChange={setSeFilter} style={{ width: '100%' }} placeholder="Filter by Sales Executive">
-              <Option value="all">All Sales Executives</Option>
+            <Select value={seFilter} onChange={setSeFilter} style={{ width: '100%' }} placeholder="Filter by Market Executive">
+              <Option value="all">All Market Executives</Option>
               {salesExecs.map(se => (
                 <Option key={se._id} value={se._id}>{se.name}</Option>
               ))}

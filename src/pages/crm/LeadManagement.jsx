@@ -267,7 +267,7 @@ const LeadManagement = () => {
       <div className="flex justify-between items-center mb-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Lead Management</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Assign leads to Sales Executives, track conversions & incentives</p>
+          <p className="text-sm text-gray-500 mt-0.5">Assign leads to Market Executives, track conversions & incentives</p>
         </div>
         <Space>
           <ModuleRecycleBin module="lead" title="Deleted Leads" onRestore={fetchLeads} />
@@ -291,7 +291,7 @@ const LeadManagement = () => {
       {canAssign && <div className="bg-white rounded-lg border border-gray-200 p-3 mb-4">
         <div className="flex items-center gap-2 mb-2">
           <TeamOutlined className="text-blue-500" />
-          <span className="text-sm font-semibold text-gray-700">Sales Executive Status</span>
+          <span className="text-sm font-semibold text-gray-700">Market Executive Status</span>
           <Badge status={streamState === 'connected' ? 'processing' : 'warning'} text={<span className="text-[10px] text-gray-400">{streamState === 'connected' ? 'Live event stream' : 'Polling fallback'}</span>} />
         </div>
         <div className="flex flex-wrap gap-2">
@@ -305,7 +305,7 @@ const LeadManagement = () => {
               {se.statusReason && <div className="text-[9px] text-gray-400">{se.statusReason}</div>}
             </div>
           ))}
-          {salesExecutives.length === 0 && <span className="text-gray-400 text-xs">No sales executives found</span>}
+          {salesExecutives.length === 0 && <span className="text-gray-400 text-xs">No market executives found</span>}
         </div>
       </div>}
 
@@ -347,7 +347,7 @@ const LeadManagement = () => {
               Authorized availability/workload override
             </Checkbox>
             <div>
-              <label className="text-xs text-gray-500 block mb-1">Select Sales Executive *</label>
+              <label className="text-xs text-gray-500 block mb-1">Select Market Executive *</label>
               <Select showSearch className="w-full" size="large" value={selectedSE || undefined}
                 placeholder="Choose SE to assign..." optionFilterProp="label"
                 onChange={v => setSelectedSE(v)}
@@ -637,7 +637,7 @@ export const CreateLeadModal = ({ open, onClose, onSuccess }) => {
           <Col span={12}><Form.Item name="nextFollowupDate" label="Next Follow-up"><DatePicker className="w-full" format="DD/MM/YYYY" /></Form.Item></Col>
         </Row>
         {canAssignOnCreate && (
-          <Form.Item name="assignedTo" label="Assign to Sales Executive" extra="The executive gets a popup with an alarm and must accept the lead.">
+          <Form.Item name="assignedTo" label="Assign to Market Executive" extra="The executive gets a popup with an alarm and must accept the lead.">
             <Select
               allowClear
               showSearch

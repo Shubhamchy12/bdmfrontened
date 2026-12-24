@@ -143,7 +143,7 @@ const RoutePage = () => {
         : <span className="text-gray-400">—</span>,
     },
     {
-      title: 'Sales Executive', key: 'se', width: 160,
+      title: 'Market Executive', key: 'se', width: 160,
       render: (_, r) => r.assignedSE?.name
         ? (
           <div>
@@ -283,7 +283,7 @@ const RoutePage = () => {
           {
             title: 'Assignment',
             fields: [
-              { label: 'Sales Executive', value: viewRecord.assignedSE?.name },
+              { label: 'Market Executive', value: viewRecord.assignedSE?.name },
               { label: 'Contact', value: viewRecord.assignedSE?.phone || viewRecord.assignedSE?.email },
             ],
           },
@@ -330,7 +330,7 @@ const RoutePage = () => {
                 options={regions.map(r => ({ value: r._id, label: r.name }))} />
             </Col>
             <Col span={12}>
-              <label className="text-xs font-medium text-gray-600 block mb-1">Assigned Sales Executive</label>
+              <label className="text-xs font-medium text-gray-600 block mb-1">Assigned Market Executive</label>
               <Select showSearch value={form.assignedSE} onChange={v => set('assignedSE', v)} allowClear
                 placeholder="Select SE" className="w-full"
                 filterOption={(input, opt) => opt?.label?.toLowerCase().includes(input.toLowerCase())}

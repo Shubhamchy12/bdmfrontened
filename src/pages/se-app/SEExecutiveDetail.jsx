@@ -263,7 +263,7 @@ export default function SEExecutiveDetail() {
         <Button icon={<ArrowLeftOutlined />} onClick={() => navigate(`/se-app/management?date=${day.format('YYYY-MM-DD')}`)} />
         <div className="min-w-0 flex-1">
           <Title level={4} style={{ margin: 0 }}>{user?.name}</Title>
-          <Text type="secondary">{employee?.empId || user?.username} · {employee?.designation || 'Sales Executive'} · {user?.phone}</Text>
+          <Text type="secondary">{employee?.empId || user?.username} · {employee?.designation || 'Market Executive'} · {user?.phone}</Text>
         </div>
         {status && (
           <Space wrap>

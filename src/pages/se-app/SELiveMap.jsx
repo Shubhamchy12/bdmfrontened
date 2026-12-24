@@ -63,7 +63,7 @@ export default function SELiveMap() {
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <Title level={4} style={{ margin: 0, color: '#FF5F03' }}>Live Tracking</Title>
-          <Text type="secondary">Latest reported position of each sales executive today{loadedAt ? ` · updated ${dayjs(loadedAt).format('hh:mm:ss A')}` : ''}</Text>
+          <Text type="secondary">Latest reported position of each market executive today{loadedAt ? ` · updated ${dayjs(loadedAt).format('hh:mm:ss A')}` : ''}</Text>
         </div>
         <Space wrap>
           <Segmented value={filter} onChange={setFilter} options={[{ value: 'on_duty', label: 'On duty' }, { value: 'live', label: 'Live only' }, { value: 'all', label: 'Everyone' }]} />

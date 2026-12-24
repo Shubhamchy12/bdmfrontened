@@ -68,7 +68,7 @@ const DealerMaster = () => {
           setOptions(current => ({ ...current, salesExecutives: response.data }));
         }
       })
-      .catch(err => message.error(err.message || 'Could not load Sales Executives.'));
+      .catch(err => message.error(err.message || 'Could not load Market Executives.'));
   }, [canAssignSalesExecutive]);
 
   const fetchDealers = useCallback(async () => {
@@ -219,7 +219,7 @@ const DealerMaster = () => {
     { title: 'City', dataIndex: 'city', key: 'city', width: 100 },
     { title: 'Type', key: 'type', width: 100, render: (_, r) => <span className="text-xs">{r.dealerType?.name || '-'}</span> },
     { title: 'Region', key: 'region', width: 100, render: (_, r) => <span className="text-xs">{r.assignedRegion?.name || '-'}</span> },
-    { title: 'Sales Executive', key: 'salesExecutive', width: 150, render: (_, r) => r.assignedSalesExecutive ? <Tag color="blue">{r.assignedSalesExecutive.name}</Tag> : <Tag>Unassigned</Tag> },
+    { title: 'Market Executive', key: 'salesExecutive', width: 150, render: (_, r) => r.assignedSalesExecutive ? <Tag color="blue">{r.assignedSalesExecutive.name}</Tag> : <Tag>Unassigned</Tag> },
     { title: 'Credit Limit', dataIndex: 'creditLimit', key: 'cl', width: 100, render: v => <span className="text-sm">₹{(v||0).toLocaleString()}</span> },
     { title: 'Outstanding', dataIndex: 'currentOutstanding', key: 'out', width: 100, render: v => <span className={`text-sm font-medium ${v > 0 ? 'text-red-600' : 'text-green-600'}`}>₹{(v||0).toLocaleString()}</span> },
     { title: 'Status', dataIndex: 'status', key: 'status', width: 80, render: s => <Tag color={s === 'active' ? 'green' : s === 'blocked' ? 'red' : 'orange'}>{s}</Tag> },
@@ -360,11 +360,11 @@ const DealerMaster = () => {
                     <Col span={12}>
                       <Form.Item
                         name="assignedSalesExecutive"
-                        label="Assign Sales Executive"
-                        extra="Active Sales Executive users from User Management"
+                        label="Assign Market Executive"
+                        extra="Active Market Executive users from User Management"
                       >
                         <Select
-                          placeholder="Select Sales Executive"
+                          placeholder="Select Market Executive"
                           allowClear
                           showSearch
                           optionFilterProp="label"

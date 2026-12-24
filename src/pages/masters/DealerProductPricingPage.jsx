@@ -81,7 +81,8 @@ const DealerProductPricingPage = () => {
   const [dealer, setDealer] = useState(searchParams.get('dealer') || undefined);
   const [dealerSearch, setDealerSearch] = useState('');
   const [filters, setFilters] = useState({
-    search: searchParams.get('product') || '', brand: undefined, category: undefined,
+    // Price List opens this page with the company (brand) and product it was looking at.
+    search: searchParams.get('product') || '', brand: searchParams.get('brand') || undefined, category: undefined,
     subcategory: undefined, quantity: 1,
   });
   const [filterOptions, setFilterOptions] = useState({ brands: [], categories: [], subcategories: [] });
@@ -161,8 +162,9 @@ const DealerProductPricingPage = () => {
     if (dealerType && scope === 'dealer_type') params.set('dealerType', dealerType);
     if (dealer && scope === 'dealer') params.set('dealer', dealer);
     if (filters.search) params.set('product', filters.search);
+    if (filters.brand) params.set('brand', filters.brand);
     setSearchParams(params, { replace: true });
-  }, [scope, dealerType, dealer, filters.search, setSearchParams]);
+  }, [scope, dealerType, dealer, filters.search, filters.brand, setSearchParams]);
 
   const catalogParams = useCallback((page = pagination.current, limit = pagination.pageSize) => ({
     ...target,

@@ -215,7 +215,7 @@ export default function SETargetManagement() {
   const columns = [
     { title: '#', key: 'idx', render: (_, __, i) => i + 1, width: 55 },
     {
-      title: 'Sales Executive',
+      title: 'Market Executive',
       key: 'se',
       render: (_, r) => (r.salesExecutive ? (
         <Space>
@@ -430,7 +430,7 @@ export default function SETargetManagement() {
         destroyOnClose
       >
         <Form form={form} layout="vertical">
-          <Form.Item name="salesExecutive" label="Sales Executive" rules={[{ required: true, message: 'Pick one sales executive.' }]}>
+          <Form.Item name="salesExecutive" label="Market Executive" rules={[{ required: true, message: 'Pick one market executive.' }]}>
             <Select placeholder="Select SE..." showSearch optionFilterProp="children">
               {salesExecs.map((se) => <Option key={se._id} value={se._id}>{se.name}</Option>)}
             </Select>

@@ -5,10 +5,79 @@ import {
 } from 'antd';
 import {
   PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined, EyeOutlined,
-  ReloadOutlined, EnvironmentOutlined, HomeOutlined,
+  ReloadOutlined, EnvironmentOutlined, HomeOutlined, PhoneOutlined, MailOutlined,
+  IdcardOutlined, SafetyCertificateOutlined, BankOutlined,
 } from '@ant-design/icons';
 import masterService from '../../services/masterService.js';
 import RecordDetailModal from '../../components/RecordDetailModal.jsx';
+
+const CARD_NAVY = '#0f2b5b';
+const CARD_BRAND = '#FF5F03';
+
+const initialsOf = (name) => String(name || '')
+  .split(/\s+/).filter(Boolean).slice(0, 2)
+  .map(word => word.charAt(0).toUpperCase()).join('') || '?';
+
+// Tax identity in a labelled box: GSTIN and PAN are what people check first.
+const IdBox = ({ icon, label, value }) => (
+  <div className="flex-1 min-w-[180px] rounded-lg px-3 py-2" style={{ background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+    <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-500">{icon}{label}</div>
+    {value
+      ? <div className="mt-0.5 font-mono text-[15px] font-bold tracking-wider" style={{ color: CARD_NAVY }}>{value}</div>
+      : <div className="mt-0.5 text-xs italic text-gray-400">Not added</div>}
+  </div>
+);
+
+const InfoRow = ({ icon, label, children, wide }) => (
+  <div className={`flex items-start gap-2.5 min-w-0 ${wide ? 'sm:col-span-2' : ''}`}>
+    <span className="flex shrink-0 items-center justify-center rounded-lg" style={{ width: 28, height: 28, background: `${CARD_BRAND}14`, color: CARD_BRAND, fontSize: 13 }}>{icon}</span>
+    <div className="min-w-0">
+      <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">{label}</div>
+      <div className="text-[13px] font-medium text-gray-800 break-words">{children}</div>
+    </div>
+  </div>
+);
+
+// The picked company, shown as a business card under the Company field.
+const CompanyCard = ({ company }) => {
+  const location = [company.city, company.state, company.pinCode].filter(Boolean).join(', ');
+  return (
+    <div className="overflow-hidden rounded-xl" style={{ border: '1px solid #e2e8f0', boxShadow: '0 4px 14px rgba(15, 43, 91, 0.08)' }}>
+      <div className="flex items-center justify-between gap-3 px-4 py-3" style={{ background: `linear-gradient(115deg, ${CARD_NAVY} 0%, #193d78 75%, #25518b 100%)` }}>
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="flex shrink-0 items-center justify-center rounded-xl text-base font-extrabold text-white" style={{ width: 44, height: 44, background: CARD_BRAND, boxShadow: '0 6px 14px rgba(255, 95, 3, 0.45)' }}>
+            {initialsOf(company.tradeName || company.legalName)}
+          </span>
+          <div className="min-w-0">
+            <div className="text-[15px] font-bold leading-tight text-white truncate" title={company.legalName}>{company.legalName || 'Company'}</div>
+            <div className="text-xs text-blue-100 truncate">{company.tradeName ? `Trade name: ${company.tradeName}` : 'Legal entity'}</div>
+          </div>
+        </div>
+        {(company.state || company.stateCode) && (
+          <span className="shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold text-white" style={{ background: 'rgba(255,255,255,0.15)', border: '1px solid rgba(255,255,255,0.25)' }}>
+            <EnvironmentOutlined /> {company.state}{company.stateCode ? ` · ${company.stateCode}` : ''}
+          </span>
+        )}
+      </div>
+
+      <div className="bg-white px-4 py-3 space-y-3">
+        <div className="flex flex-wrap gap-2">
+          <IdBox icon={<SafetyCertificateOutlined />} label="GSTIN" value={company.gstin} />
+          <IdBox icon={<IdcardOutlined />} label="PAN" value={company.pan} />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
+          {location && <InfoRow icon={<EnvironmentOutlined />} label="Location">{location}</InfoRow>}
+          {company.phone && <InfoRow icon={<PhoneOutlined />} label="Phone"><a href={`tel:${company.phone}`} className="text-gray-800">{company.phone}</a></InfoRow>}
+          {company.email && <InfoRow icon={<MailOutlined />} label="Email"><a href={`mailto:${company.email}`} className="text-gray-800">{company.email}</a></InfoRow>}
+          {company.address && <InfoRow icon={<BankOutlined />} label="Registered address" wide>{company.address}</InfoRow>}
+          {!location && !company.phone && !company.email && !company.address && (
+            <div className="sm:col-span-2 text-xs text-gray-400">No address or contact saved for this company. Add them in Company Master.</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
 
 // Built-in types. Users can add more from the form; types already used on any
 // warehouse are loaded from the backend too.
@@ -417,23 +486,7 @@ const WarehousePage = () => {
               }))}
             />
           </div>
-          {companyDetails && (
-            <Descriptions
-              size="small" bordered column={3}
-              items={[
-                ['Legal Name', companyDetails.legalName],
-                ['Trade Name', companyDetails.tradeName],
-                ['GSTIN', companyDetails.gstin],
-                ['PAN', companyDetails.pan],
-                ['State', [companyDetails.state, companyDetails.stateCode && `(${companyDetails.stateCode})`].filter(Boolean).join(' ')],
-                ['PIN Code', companyDetails.pinCode],
-                ['Phone', companyDetails.phone],
-                ['Email', companyDetails.email],
-                ['City', companyDetails.city],
-                ['Address', companyDetails.address],
-              ].filter(([, v]) => v).map(([label, v]) => ({ key: label, label, children: v, span: label === 'Address' ? 3 : 1 }))}
-            />
-          )}
+          {companyDetails && <CompanyCard company={companyDetails} />}
 
           {/* Row 1 */}
           <Row gutter={16}>

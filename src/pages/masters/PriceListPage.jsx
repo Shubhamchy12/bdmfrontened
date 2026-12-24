@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Card, Col, Input, Row, Select, Space, Statistic, Table, Tag, message } from 'antd';
-import { DownloadOutlined, PrinterOutlined, ReloadOutlined, SearchOutlined, SettingOutlined, TagOutlined } from '@ant-design/icons';
+import { Button, Select, Space, Table, Tag, Tooltip, message } from 'antd';
+import { DownloadOutlined, InfoCircleOutlined, PrinterOutlined, ReloadOutlined, SearchOutlined, SettingOutlined, TagOutlined, TeamOutlined } from '@ant-design/icons';
 import masterService from '../../services/masterService.js';
 import productService from '../../services/productService.js';
+
+const NAVY = '#0f2b5b';
+const BRAND = '#FF5F03';
+// One colour per tier column, so a rate is easy to follow across rows.
+const TIER_COLORS = ['#2563eb', '#16a34a', '#7c3aed', '#0f766e', '#c026d3'];
 
 const money = (value) => Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const activeType = (item) => item?.isActive !== false && item?.status !== 'inactive';
@@ -19,6 +24,10 @@ const PriceListPage = () => {
   const [pagination, setPagination] = useState({ current: 1, pageSize: 50, total: 0 });
   const [filters, setFilters] = useState({ search: '', brand: undefined, category: undefined, subcategory: undefined });
   const [filterOptions, setFilterOptions] = useState({ brands: [], categories: [], subcategories: [] });
+  // Step 1 is the company (Brand master); step 2 picks one of its products; step 3 configures its price.
+  const [companyProducts, setCompanyProducts] = useState([]);
+  const [loadingCompanyProducts, setLoadingCompanyProducts] = useState(false);
+  const [pickedProductId, setPickedProductId] = useState();
 
   useEffect(() => {
     Promise.all([masterService.getDealerTypes({ limit: 200 }), productService.getFilterOptions()])
@@ -54,6 +63,8 @@ const PriceListPage = () => {
   }), [filters]);
 
   const fetchProducts = useCallback(async () => {
+    // Nothing is listed until a company is chosen.
+    if (!filters.brand) { setProducts([]); setPagination((current) => ({ ...current, current: 1, total: 0 })); return; }
     setLoading(true);
     try {
       const response = await productService.getProducts(requestParams(pagination.current, pagination.pageSize));
@@ -66,6 +77,40 @@ const PriceListPage = () => {
   }, [requestParams, pagination.current, pagination.pageSize]);
 
   useEffect(() => { fetchProducts(); }, [fetchProducts]);
+
+  // Every product of the chosen company, for the step-2 product picker.
+  useEffect(() => {
+    setPickedProductId(undefined);
+    setCompanyProducts([]);
+    if (!filters.brand) return undefined;
+    let cancelled = false;
+    (async () => {
+      setLoadingCompanyProducts(true);
+      try {
+        const all = [];
+        for (let page = 1; page <= 50; page += 1) {
+          const response = await productService.getProducts({ brand: filters.brand, status: 'active', page, limit: 100 });
+          if (!response.success) throw new Error(response.message || 'Could not load this company\'s products');
+          all.push(...(response.data || []));
+          const totalPages = response.pagination?.totalPages || 1;
+          if (page >= totalPages || !(response.data || []).length) break;
+        }
+        if (!cancelled) setCompanyProducts(all);
+      } catch (error) { if (!cancelled) message.error(error.message || 'Could not load this company\'s products'); }
+      finally { if (!cancelled) setLoadingCompanyProducts(false); }
+    })();
+    return () => { cancelled = true; };
+  }, [filters.brand]);
+
+  const pickedProduct = companyProducts.find((product) => String(product._id) === String(pickedProductId));
+  const companyName = (filterOptions.brands || []).find((brand) => String(brand._id) === String(filters.brand))?.name;
+  const productPickerOptions = companyProducts
+    .filter((product) => (!filters.category || String(product.category?._id || product.category) === String(filters.category))
+      && (!filters.subcategory || String(product.subcategory?._id || product.subcategory) === String(filters.subcategory)))
+    .map((product) => ({
+      value: product._id,
+      label: `${product.productCode ? `${product.productCode} · ` : ''}${product.itemName}`,
+    }));
 
   const loadAllFilteredProducts = async () => {
     const batchSize = 100;
@@ -127,59 +172,210 @@ const PriceListPage = () => {
     const configuredType = dealerTypes.find((type) => type.pricingTier);
     const params = new URLSearchParams({ scope: configuredType ? 'dealer_type' : 'walk_in', product: product.productCode || product.itemName || '' });
     if (configuredType) params.set('dealerType', configuredType._id);
+    const brandId = product.brand?._id || product.brand || filters.brand;
+    if (brandId) params.set('brand', String(brandId));
     navigate(`/masters/dealer-product-pricing?${params.toString()}`);
   };
 
-  const rateColumn = (title, field, color) => ({
-    title: <TooltipTitle title={title} detail={field} color={color} />,
+  // A rate cell: right-aligned, same digit width on every row, a dash for "not set".
+  const rateCell = (value, color, bold) => (Number(value || 0) > 0
+    ? <span className={`text-[13px] tabular-nums ${bold ? 'font-bold' : 'font-semibold'}`} style={{ color }}>₹{money(value)}</span>
+    : <span className="text-xs text-gray-300">—</span>);
+
+  // Narrow rate columns: the header wraps onto two lines instead of widening the column,
+  // so the whole rate card fits the screen without a side scroll.
+  const RATE_WIDTH = 86;
+  const rateColumn = (title, field, color, { detail, bold, align = 'right' } = {}) => ({
+    title: <TooltipTitle title={title} detail={detail || field} color={color} />,
     dataIndex: field,
-    width: Math.max(100, Math.min(180, title.length * 7)),
-    render: (value) => Number(value || 0) > 0 ? <span className="text-xs font-medium" style={{ color }}>₹{money(value)}</span> : <span className="text-xs text-gray-300">—</span>,
+    align,
+    width: RATE_WIDTH,
+    render: (value) => rateCell(value, color, bold),
   });
 
   const columns = [
-    { title: '#', width: 45, fixed: 'left', render: (_, __, index) => <span className="text-xs text-gray-400">{(pagination.current - 1) * pagination.pageSize + index + 1}</span> },
-    { title: 'Product', width: 250, fixed: 'left', render: (_, product) => <div><div className="font-medium text-sm">{product.itemName}</div><div className="text-[10px] text-gray-400">{product.productCode} · {product.brand?.name || ''} · {product.category?.name || ''}</div><div className="text-[10px] text-gray-400">{product.tileSize || ''} · {product.finish || ''}</div></div> },
-    { title: 'Unit', dataIndex: 'unit', width: 65, render: (value) => <span className="text-xs">{value || 'Box'}</span> },
+    { title: '#', width: 40, fixed: 'left', align: 'center', render: (_, __, index) => <span className="text-[11px] text-gray-400 tabular-nums">{(pagination.current - 1) * pagination.pageSize + index + 1}</span> },
+    {
+      title: <div className="text-center">Product</div>, width: 190, fixed: 'left', ellipsis: true,
+      render: (_, product) => (
+        <div className="min-w-0">
+          <div className="text-[12.5px] font-semibold text-gray-800 truncate" title={product.itemName}>{product.itemName}</div>
+          <div className="mt-0.5 flex items-center gap-1 text-[10.5px] text-gray-500 min-w-0" title={[product.productCode, product.brand?.name, product.category?.name, product.tileSize, product.finish, product.unit || 'Box'].filter(Boolean).join(' · ')}>
+            <span className="shrink-0 rounded bg-slate-100 px-1 font-mono text-[10px] text-slate-600">{product.productCode || '—'}</span>
+            <span className="truncate">{[product.brand?.name, product.tileSize, product.unit || 'Box'].filter(Boolean).join(' · ')}</span>
+          </div>
+        </div>
+      ),
+    },
     rateColumn('Basic', 'basicPrice', '#ea580c'),
-    { title: <TooltipTitle title="Max Purchase" detail="basicPrice + excessPrice" color="#f97316" />, width: 115, render: (_, product) => <span className="text-xs font-medium text-orange-500">₹{money(Number(product.basicPrice || 0) + Number(product.excessPrice || 0))}</span> },
-    rateColumn('MRP', 'mrp', '#111827'),
-    ...tierGroups.map((tier, index) => rateColumn(tier.label, tier.field, ['#ea580c', '#2563eb', '#16a34a', '#7c3aed', '#0f766e'][index % 5])),
-    rateColumn('Minimum Selling', 'minimumSellingRate', '#dc2626'),
-    { title: 'Override setup', width: 135, fixed: 'right', render: (_, product) => <Button type="link" size="small" icon={<SettingOutlined />} onClick={() => openPricing(product)}>Configure target</Button> },
+    {
+      title: <TooltipTitle title="Max Purchase" detail="basic + excess" color="#f97316" />,
+      width: RATE_WIDTH, align: 'right',
+      render: (_, product) => rateCell(Number(product.basicPrice || 0) + Number(product.excessPrice || 0), '#f97316'),
+    },
+    rateColumn('MRP', 'mrp', NAVY, { bold: true, align: 'center' }),
+    ...tierGroups.map((tier, index) => rateColumn(tier.label, tier.field, TIER_COLORS[index % TIER_COLORS.length])),
+    rateColumn('Min. Selling', 'minimumSellingRate', '#dc2626', { detail: 'min. rate' }),
+    {
+      title: <div className="text-center text-[11px] font-semibold text-gray-600">Set</div>,
+      width: 50, fixed: 'right', align: 'center',
+      render: (_, product) => (
+        <Tooltip title="Set a Dealer Type / dealer / walk-in price for this product">
+          <Button size="small" icon={<SettingOutlined />} style={{ color: BRAND, borderColor: `${BRAND}55` }} onClick={() => openPricing(product)} />
+        </Tooltip>
+      ),
+    },
   ];
+  const tableWidth = columns.reduce((sum, column) => sum + (column.width || 0), 0);
 
   const resetFilters = () => setFilters({ search: '', brand: undefined, category: undefined, subcategory: undefined });
+  const chooseCompany = (brandId) => {
+    setPagination((current) => ({ ...current, current: 1 }));
+    setFilters({ search: '', brand: brandId, category: undefined, subcategory: undefined });
+  };
+
+  const activeFilterCount = [filters.search, filters.brand, filters.category, filters.subcategory, pickedProductId].filter(Boolean).length;
+  const stepLabel = (number, text, done) => (
+    <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-gray-600">
+      <span className="inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] text-white" style={{ background: done ? '#16a34a' : BRAND }}>{number}</span>
+      {text}
+    </div>
+  );
 
   return (
-    <div>
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
-        <div><div className="flex items-center gap-2"><h1 className="text-2xl font-bold text-gray-800">Price List</h1><Tag color="blue">Read only</Tag></div><p className="text-sm text-gray-500">Master rate-card reference. Tier columns come from active Dealer Types; duplicate pricing tiers are grouped.</p></div>
-        <Space wrap><Button icon={<DownloadOutlined />} onClick={handleExport} loading={exporting}>Export all filtered</Button><Button icon={<PrinterOutlined />} onClick={handlePrint} loading={exporting}>Print all filtered</Button><Button icon={<ReloadOutlined />} onClick={fetchProducts} loading={loading}>Refresh</Button></Space>
+    // Fixed to the screen: header and filters stay put, only the table body scrolls.
+    <div className="flex flex-col gap-3" style={{ height: 'calc(100vh - 112px)', minHeight: 520 }}>
+      {/* Header: title, counts, actions */}
+      <div className="shrink-0 rounded-2xl px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3" style={{ background: '#f1f5f9', border: '1px solid #e2e8f0', borderLeft: `4px solid ${BRAND}` }}>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-extrabold m-0" style={{ color: NAVY }}>Price List</h1>
+            <Tag color="blue" className="!m-0">Read only</Tag>
+            <Tooltip title="Product-level tier references. “Set” opens Dealer Product Pricing for Dealer Type / dealer / walk-in overrides; it does not change a global tier for one dealer.">
+              <InfoCircleOutlined className="text-gray-400 cursor-help" />
+            </Tooltip>
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-0.5 font-semibold" style={{ color: NAVY, border: '1px solid #e2e8f0' }}>
+              <TagOutlined style={{ color: BRAND }} /> {companyName ? `${companyName}: ${pagination.total.toLocaleString('en-IN')} active products` : 'No company selected'}
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-0.5 font-semibold" style={{ color: NAVY, border: '1px solid #e2e8f0' }}>
+              <TeamOutlined style={{ color: BRAND }} /> {dealerTypes.length} dealer types
+            </span>
+            <span className="text-gray-400">Rate columns:</span>
+            {tierGroups.map((tier, index) => (
+              <Tooltip key={tier.field} title={tier.field}>
+                <span className="rounded-full px-2 py-0.5 font-medium" style={{ color: TIER_COLORS[index % TIER_COLORS.length], background: `${TIER_COLORS[index % TIER_COLORS.length]}12` }}>{tier.label}</span>
+              </Tooltip>
+            ))}
+          </div>
+        </div>
+        <Space wrap className="shrink-0">
+          <Button icon={<DownloadOutlined />} onClick={handleExport} loading={exporting}>Export</Button>
+          <Button icon={<PrinterOutlined />} onClick={handlePrint} loading={exporting}>Print</Button>
+          <Button icon={<ReloadOutlined />} onClick={fetchProducts} loading={loading}>Refresh</Button>
+        </Space>
       </div>
 
-      <Row gutter={[12, 12]} className="mb-4">
-        <Col xs={12} md={5}><Card size="small"><Statistic title="Active products" value={pagination.total} prefix={<TagOutlined />} valueStyle={{ fontSize: 17 }} /></Card></Col>
-        <Col xs={12} md={5}><Card size="small"><Statistic title="Active Dealer Types" value={dealerTypes.length} valueStyle={{ fontSize: 17 }} /></Card></Col>
-        <Col xs={24} md={14}><Card size="small"><div className="text-[10px] text-gray-400 mb-1">Configured rate columns</div><Space size={[4, 4]} wrap>{tierGroups.map((tier) => <Tag key={tier.field}>{tier.label} · {tier.field}</Tag>)}<Tag color="red">Minimum Selling</Tag></Space></Card></Col>
-      </Row>
-
-      <div className="bg-white border border-gray-200 rounded-lg p-3 mb-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2">
-          <Input prefix={<SearchOutlined />} placeholder="Product name or code" value={filters.search} onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value }))} allowClear />
-          <Select placeholder="All brands" value={filters.brand} onChange={(value) => setFilters((current) => ({ ...current, brand: value, category: undefined, subcategory: undefined }))} allowClear showSearch optionFilterProp="label" options={(filterOptions.brands || []).map((item) => ({ value: item._id, label: item.name }))} />
-          <Select placeholder="All categories" value={filters.category} onChange={(value) => setFilters((current) => ({ ...current, category: value, subcategory: undefined }))} allowClear showSearch optionFilterProp="label" options={(filterOptions.categories || []).filter((item) => !filters.brand || (item.brand?._id || item.brand) === filters.brand).map((item) => ({ value: item._id, label: item.name }))} />
-          <Select placeholder="All subcategories" value={filters.subcategory} onChange={(value) => setFilters((current) => ({ ...current, subcategory: value }))} allowClear showSearch optionFilterProp="label" options={(filterOptions.subcategories || []).filter((item) => !filters.category || (item.category?._id || item.category) === filters.category).map((item) => ({ value: item._id, label: item.name }))} />
-          <Button onClick={resetFilters}>Clear filters</Button>
+      {/* Steps: 1. company  2. product  3. configure its price */}
+      <div className="shrink-0 bg-white rounded-xl p-2.5" style={{ border: '1px solid #eef0f4' }}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-[1fr_1.5fr_0.9fr_0.9fr_auto] gap-2 items-end">
+          <div>
+            {stepLabel(1, 'Company', Boolean(filters.brand))}
+            <Select className="w-full" placeholder="Select a company" value={filters.brand} onChange={(value) => chooseCompany(value)} allowClear showSearch optionFilterProp="label" options={(filterOptions.brands || []).map((item) => ({ value: item._id, label: item.name }))} />
+          </div>
+          <div>
+            {stepLabel(2, `Product${filters.brand && !loadingCompanyProducts ? ` (${productPickerOptions.length})` : ''}`, Boolean(pickedProductId))}
+            <Select
+              className="w-full"
+              suffixIcon={<SearchOutlined />}
+              placeholder={filters.brand ? 'Search by code or name' : 'Select a company first'}
+              disabled={!filters.brand}
+              loading={loadingCompanyProducts}
+              value={pickedProductId}
+              onChange={setPickedProductId}
+              allowClear showSearch optionFilterProp="label"
+              options={productPickerOptions}
+              notFoundContent={loadingCompanyProducts ? 'Loading products…' : 'No products for this company'}
+            />
+          </div>
+          <div>
+            <div className="mb-1 text-[11px] font-semibold text-gray-500">Category</div>
+            <Select className="w-full" placeholder="All categories" disabled={!filters.brand} value={filters.category} onChange={(value) => { setPickedProductId(undefined); setFilters((current) => ({ ...current, category: value, subcategory: undefined })); }} allowClear showSearch optionFilterProp="label" options={(filterOptions.categories || []).filter((item) => !filters.brand || !item.brand || (item.brand?._id || item.brand) === filters.brand).map((item) => ({ value: item._id, label: item.name }))} />
+          </div>
+          <div>
+            <div className="mb-1 text-[11px] font-semibold text-gray-500">Subcategory</div>
+            <Select className="w-full" placeholder="All subcategories" disabled={!filters.brand} value={filters.subcategory} onChange={(value) => { setPickedProductId(undefined); setFilters((current) => ({ ...current, subcategory: value })); }} allowClear showSearch optionFilterProp="label" options={(filterOptions.subcategories || []).filter((item) => !filters.category || (item.category?._id || item.category) === filters.category).map((item) => ({ value: item._id, label: item.name }))} />
+          </div>
+          <div>
+            {stepLabel(3, 'Price', false)}
+            <Space.Compact>
+              <Tooltip title={pickedProduct ? `Configure the price of ${pickedProduct.itemName}` : 'Select a product first'}>
+                <Button type="primary" icon={<SettingOutlined />} disabled={!pickedProduct} onClick={() => openPricing(pickedProduct)} style={pickedProduct ? { background: BRAND, borderColor: BRAND } : undefined}>Configure price</Button>
+              </Tooltip>
+              <Button onClick={() => { setPickedProductId(undefined); resetFilters(); }} disabled={!activeFilterCount}>Clear</Button>
+            </Space.Compact>
+          </div>
         </div>
       </div>
 
-      <Card size="small" className="mb-3"><span className="text-xs text-gray-500"><strong>Important:</strong> These are product-level tier references. “Configure target” opens Dealer Product Pricing for Dealer Type/dealer/walk-in overrides; it does not edit a global tier as an individual dealer price.</span></Card>
-      <div className="bg-white border border-gray-200 rounded-lg overflow-hidden"><Table columns={columns} dataSource={products} rowKey="_id" loading={loading} size="small" scroll={{ x: Math.max(1300, columns.length * 115) }} pagination={{ ...pagination, showSizeChanger: true, pageSizeOptions: ['20', '50', '100'], showTotal: (total, range) => `${range[0]}–${range[1]} of ${total}` }} onChange={(next) => setPagination((current) => ({ ...current, current: next.current, pageSize: next.pageSize }))} /></div>
+      {/* Table: fills the rest of the screen, header sticks while rows scroll */}
+      <div className="price-list-table flex-1 min-h-0 bg-white rounded-xl overflow-hidden" style={{ border: '1px solid #eef0f4', boxShadow: '0 2px 8px rgba(15, 43, 91, 0.06)' }}>
+        {!filters.brand ? (
+          // Step 1 as cards: pick the company whose products and prices to see.
+          <div className="h-full overflow-auto p-4">
+            <div className="text-sm font-semibold mb-1" style={{ color: NAVY }}>Select a company</div>
+            <div className="text-xs text-gray-500 mb-3">Its products and their rates appear here. Then pick a product and configure its price.</div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
+              {(filterOptions.brands || []).map((brand) => (
+                <button
+                  key={brand._id}
+                  type="button"
+                  onClick={() => chooseCompany(brand._id)}
+                  className="text-left rounded-xl bg-white px-3 py-2.5 transition hover:shadow-md cursor-pointer"
+                  style={{ border: '1px solid #e2e8f0', borderLeft: `3px solid ${BRAND}` }}
+                >
+                  <div className="text-[13px] font-semibold truncate" style={{ color: NAVY }}>{brand.name}</div>
+                  <div className="text-[11px] text-gray-400">View products →</div>
+                </button>
+              ))}
+              {!(filterOptions.brands || []).length && <div className="text-xs text-gray-400">No companies found in the Brand master.</div>}
+            </div>
+          </div>
+        ) : (
+        <Table
+          columns={columns}
+          dataSource={pickedProduct ? [pickedProduct] : products}
+          rowKey="_id"
+          loading={loading}
+          size="small"
+          sticky
+          tableLayout="fixed"
+          scroll={{ x: tableWidth, y: 'calc(100vh - 112px - 230px)' }}
+          rowClassName={(product) => (String(product._id) === String(pickedProductId) ? 'bg-orange-50' : '')}
+          pagination={pickedProduct ? false : {
+            ...pagination,
+            size: 'small',
+            showSizeChanger: true,
+            pageSizeOptions: ['20', '50', '100'],
+            showTotal: (total, range) => `${range[0]}–${range[1]} of ${total.toLocaleString('en-IN')}`,
+          }}
+          onChange={(next) => { if (next?.current) setPagination((current) => ({ ...current, current: next.current, pageSize: next.pageSize })); }}
+        />
+        )}
+      </div>
     </div>
   );
 };
 
-const TooltipTitle = ({ title, detail, color }) => <div><div className="text-[10px] font-semibold" style={{ color }}>{title}</div><div className="text-[9px] text-gray-400 font-normal">{detail}</div></div>;
+// Column header: the rate name in its colour, the stored field underneath in grey.
+const TooltipTitle = ({ title, detail, color }) => (
+  <Tooltip title={`${title} (${detail})`}>
+    <div className="text-center leading-tight" style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>
+      <div className="text-[11px] font-bold line-clamp-2" style={{ color }}>{title}</div>
+      <div className="text-[9px] font-normal text-gray-400 truncate">{detail}</div>
+    </div>
+  </Tooltip>
+);
 
 export default PriceListPage;

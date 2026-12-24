@@ -493,7 +493,7 @@ const UserManagement = () => {
             defaultValue={handoverChoice}
             onChange={(value) => { handoverChoice = value; }}
             options={[
-              { value: 'reassign', label: 'Reassign to another sales executive', disabled: candidates.length === 0 },
+              { value: 'reassign', label: 'Reassign to another market executive', disabled: candidates.length === 0 },
               { value: 'unassign', label: 'Leave the dealers unassigned' },
             ]}
           />
@@ -502,7 +502,7 @@ const UserManagement = () => {
             allowClear
             showSearch
             optionFilterProp="label"
-            placeholder={candidates.length ? 'Select the receiving sales executive' : 'No other active sales executive available'}
+            placeholder={candidates.length ? 'Select the receiving market executive' : 'No other active market executive available'}
             disabled={candidates.length === 0}
             onChange={(value) => { selectedTarget = value; }}
             options={candidates.map((candidate) => ({
@@ -514,7 +514,7 @@ const UserManagement = () => {
       ),
       onOk: async () => {
         if (handoverChoice === 'reassign' && !selectedTarget) {
-          message.warning('Select the sales executive who will take over these dealers.');
+          message.warning('Select the market executive who will take over these dealers.');
           return Promise.reject(new Error('handover target required'));
         }
         return handleDelete(userId, handoverChoice === 'reassign'

@@ -123,7 +123,7 @@ export default function SEAttendanceViewer() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
         <div>
           <Title level={4} style={{ margin: 0, color: '#FF5F03' }}>SE Attendance Viewer</Title>
-          <Text type="secondary">Monitor sales executive attendance records</Text>
+          <Text type="secondary">Monitor market executive attendance records</Text>
         </div>
         <Button icon={<ReloadOutlined />} onClick={fetchData} loading={loading}>Refresh</Button>
       </div>
@@ -156,7 +156,7 @@ export default function SEAttendanceViewer() {
       <Card style={{ marginBottom: 16 }}>
         <Row gutter={12} align="middle">
           <Col xs={24} sm={8}>
-            <Text strong style={{ display: 'block', marginBottom: 4 }}>Sales Executive</Text>
+            <Text strong style={{ display: 'block', marginBottom: 4 }}>Market Executive</Text>
             <Select value={seFilter} onChange={setSeFilter} style={{ width: '100%' }} placeholder="All Executives">
               <Option value="all">All Executives</Option>
               {salesExecs.map(se => (

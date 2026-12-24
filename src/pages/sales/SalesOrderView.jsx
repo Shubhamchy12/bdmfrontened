@@ -441,7 +441,7 @@ const SalesOrderView = ({ orderId, branchId, readOnlyBranch = false, onClose, on
                 <Descriptions size="small" column={1} items={[
                   { key: 'date', label: 'Order date', children: <strong>{dateText(order.orderDate)}</strong> },
                   { key: 'type', label: 'Order type', children: label(order.orderType) },
-                  { key: 'sales', label: 'Sales executive', children: personName(order.salesExecutive) },
+                  { key: 'sales', label: 'Market executive', children: personName(order.salesExecutive) },
                   { key: 'creator', label: 'Created by', children: personName(order.createdBy) },
                   { key: 'source', label: 'Source', children: sourceQuotation ? <Tag color="blue" className="m-0">Quotation conversion</Tag> : <Tag className="m-0">Legacy direct</Tag> },
                   { key: 'quotation', label: 'Quotation', children: sourceQuotation ? `${sourceQuotation.quotationNumber || '—'} · ${label(sourceQuotation.status)}` : '—' },

@@ -2,13 +2,14 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import {
-  Table, Button, Input, InputNumber, Select, Tag, Space, message, Tooltip, Row, Col,
-  Card, Statistic, Alert, Collapse, DatePicker,
+  Table, Button, Input, InputNumber, Select, Space, message, Tooltip, Collapse, DatePicker, Empty,
 } from 'antd';
 import {
   PlusOutlined, SearchOutlined, EyeOutlined, DeleteOutlined, ReloadOutlined,
-  RiseOutlined, FilterOutlined,
+  RiseOutlined, FallOutlined, FilterOutlined, ShoppingCartOutlined, CalendarOutlined,
+  WalletOutlined, ThunderboltOutlined, TrophyOutlined, InfoCircleOutlined, RightOutlined,
 } from '@ant-design/icons';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from 'recharts';
 import salesService from '../../services/salesService.js';
 import masterService from '../../services/masterService.js';
 import productService from '../../services/productService.js';
@@ -18,11 +19,89 @@ import { useAuth } from '../../context/AuthContext.jsx';
 
 const { RangePicker } = DatePicker;
 
-const STATUS_COLORS = {
-  draft: 'default', confirmed: 'blue', approved: 'cyan', processing: 'orange',
-  partial_dispatch: 'geekblue', dispatched: 'purple', delivered: 'green', cancelled: 'red', expired: 'volcano',
+const BRAND = '#FF5F03';
+const NAVY = '#0f2b5b';
+
+// One colour per order status, used by the journey strip and the table pills.
+const STATUS_META = {
+  draft:            { label: 'Draft',         color: '#64748b' },
+  confirmed:        { label: 'Confirmed',     color: '#2563eb' },
+  approved:         { label: 'Approved',      color: '#0891b2' },
+  processing:       { label: 'Processing',    color: '#ea580c' },
+  partial_dispatch: { label: 'Part Dispatch', color: '#4f46e5' },
+  dispatched:       { label: 'Dispatched',    color: '#7c3aed' },
+  delivered:        { label: 'Delivered',     color: '#16a34a' },
+  cancelled:        { label: 'Cancelled',     color: '#dc2626' },
+  expired:          { label: 'Expired',       color: '#b45309' },
 };
-const PAYMENT_COLORS = { pending: 'orange', partial: 'blue', paid: 'green', overdue: 'red' };
+const PAYMENT_META = {
+  pending: { label: 'Pending', color: '#d97706' },
+  partial: { label: 'Partial', color: '#2563eb' },
+  paid:    { label: 'Paid',    color: '#16a34a' },
+  overdue: { label: 'Overdue', color: '#dc2626' },
+};
+// Kept for the payment-status filter options.
+const PAYMENT_COLORS = Object.fromEntries(Object.keys(PAYMENT_META).map(key => [key, key]));
+
+const INR = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
+const rupees = (value) => `₹${INR.format(Number(value) || 0)}`;
+// ₹95,000 · ₹12.5 L · ₹1.2 Cr, for cards and chart axes.
+const shortRupees = (value) => {
+  const n = Number(value) || 0;
+  const abs = Math.abs(n);
+  if (abs >= 1e7) return `₹${(n / 1e7).toFixed(abs >= 1e9 ? 0 : 1)} Cr`;
+  if (abs >= 1e5) return `₹${(n / 1e5).toFixed(1)} L`;
+  if (abs >= 1e3) return `₹${(n / 1e3).toFixed(abs >= 1e4 ? 0 : 1)}k`;
+  return rupees(n);
+};
+
+const Pill = ({ meta, fallback }) => {
+  const color = meta?.color || '#64748b';
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap" style={{ color, background: `${color}14`, border: `1px solid ${color}33` }}>
+      <span className="inline-block w-1.5 h-1.5 rounded-full" style={{ background: color }} />
+      {meta?.label || fallback || '—'}
+    </span>
+  );
+};
+
+// Headline number card: icon, value, and one line of context underneath.
+const KpiCard = ({ icon, label, value, note, accent, trend, onClick }) => (
+  <div
+    role={onClick ? 'button' : undefined}
+    tabIndex={onClick ? 0 : undefined}
+    onClick={onClick}
+    onKeyDown={onClick ? (event) => { if (event.key === 'Enter') onClick(); } : undefined}
+    className={`relative overflow-hidden rounded-2xl bg-white p-4 h-full transition ${onClick ? 'cursor-pointer hover:-translate-y-0.5 hover:shadow-md' : ''}`}
+    style={{ border: '1px solid #eef0f4', boxShadow: '0 2px 8px rgba(15, 43, 91, 0.06)' }}
+  >
+    <div className="absolute -right-6 -top-6 w-24 h-24 rounded-full" style={{ background: `${accent}12` }} />
+    <div className="relative flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <div className="text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</div>
+        <Tooltip title={typeof value === 'number' ? rupees(value) : undefined}>
+          <div className="mt-1 text-2xl font-extrabold leading-tight truncate" style={{ color: NAVY }}>
+            {typeof value === 'number' ? shortRupees(value) : value}
+          </div>
+        </Tooltip>
+      </div>
+      <span className="flex shrink-0 items-center justify-center rounded-xl text-white" style={{ width: 40, height: 40, background: accent, fontSize: 18, boxShadow: `0 6px 14px ${accent}55` }}>{icon}</span>
+    </div>
+    <div className="relative mt-2 flex items-center gap-2 text-xs text-gray-500 min-h-[18px]">
+      {trend !== null && trend !== undefined && (
+        <span className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 font-semibold" style={{ color: trend >= 0 ? '#16a34a' : '#dc2626', background: trend >= 0 ? '#16a34a14' : '#dc262614' }}>
+          {trend >= 0 ? <RiseOutlined /> : <FallOutlined />} {Math.abs(trend)}%
+        </span>
+      )}
+      <span className="truncate">{note}</span>
+    </div>
+  </div>
+);
+
+// The main flow an order moves through, left to right. Cancelled and expired are
+// end states off the main path, so they sit apart.
+const JOURNEY = ['draft', 'confirmed', 'approved', 'processing', 'partial_dispatch', 'dispatched', 'delivered'];
+const COUNT_KEY = { partial_dispatch: 'partialDispatch' };
 const EMPTY_FILTERS = {
   paymentStatus: undefined,
   dateFrom: undefined,
@@ -262,48 +341,58 @@ const SalesOrderDashboard = () => {
     return nonDefaults + (searchInput ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0);
   }, [filters, searchInput, statusFilter]);
 
-  const TABS = [
-    { key: 'all', label: 'All', count: stats.total },
-    { key: 'draft', label: 'Draft', count: stats.draft },
-    { key: 'confirmed', label: 'Confirmed', count: stats.confirmed },
-    { key: 'approved', label: 'Approved', count: stats.approved },
-    { key: 'processing', label: 'Processing', count: stats.processing },
-    { key: 'partial_dispatch', label: 'Part Dispatch', count: stats.partialDispatch },
-    { key: 'dispatched', label: 'Dispatched', count: stats.dispatched },
-    { key: 'delivered', label: 'Delivered', count: stats.delivered },
-    { key: 'expired', label: 'Expired', count: stats.expired },
-    { key: 'cancelled', label: 'Cancelled', count: stats.cancelled },
-  ];
+  const openOrder = (record) => {
+    setViewOrderId(record._id);
+    setViewOrderBranch(record.branch?._id || record.branch || null);
+  };
+  const pickStatus = (key) => { setStatusFilter(current => (current === key ? 'all' : key)); resetPage(); };
+  const statusCount = (key) => stats[COUNT_KEY[key] || key] || 0;
+  const journeyTotal = JOURNEY.reduce((sum, key) => sum + statusCount(key), 0);
+  const weekTrend = (stats.weekTrend || []).map(day => ({ ...day, label: dayjs(day.date).format('ddd') }));
+  const weekTotal = weekTrend.reduce((sum, day) => sum + day.total, 0);
+  const topDealers = stats.topDealers || [];
+  const topDealerMax = Math.max(1, ...topDealers.map(row => row.total));
 
   const columns = [
     {
-      title: 'Order #', dataIndex: 'orderNumber', width: 130,
-      render: value => <span className="text-xs font-mono text-blue-600 font-semibold">{value}</span>,
-    },
-    { title: 'Date', dataIndex: 'orderDate', width: 95, render: value => <span className="text-xs">{value ? new Date(value).toLocaleDateString('en-IN') : '—'}</span> },
-    {
-      title: 'Dealer / Customer', key: 'dealer', width: 180,
-      render: (_, record) => (
+      title: 'Order', dataIndex: 'orderNumber', width: 150,
+      render: (value, record) => (
         <div>
-          <div className="text-sm font-medium truncate max-w-[165px]">{record.dealerName || record.customerName || '—'}</div>
-          <div className="text-xs text-gray-400">{record.dealerCode || record.customerPhone || ''}</div>
+          <div className="text-xs font-mono font-bold" style={{ color: NAVY }}>{value}</div>
+          <div className="text-[11px] text-gray-400 flex items-center gap-1">
+            <CalendarOutlined /> {record.orderDate ? dayjs(record.orderDate).format('DD MMM YYYY') : '—'}
+          </div>
         </div>
       ),
     },
-    { title: 'Items', key: 'items', width: 55, render: (_, record) => <span className="text-sm">{record.items?.length || 0}</span> },
-    { title: 'Amount', dataIndex: 'grandTotal', width: 110, render: value => <span className="text-sm font-semibold">₹{Number(value || 0).toLocaleString('en-IN')}</span> },
-    { title: 'Status', dataIndex: 'status', width: 115, render: status => <Tag color={STATUS_COLORS[status]}>{status?.replace(/_/g, ' ')}</Tag> },
-    { title: 'Payment', dataIndex: 'paymentStatus', width: 90, render: status => <Tag color={PAYMENT_COLORS[status]}>{status}</Tag> },
     {
-      title: 'Actions', width: 100, fixed: 'right',
+      title: 'Dealer / Customer', key: 'dealer', width: 220,
+      render: (_, record) => {
+        const name = record.dealerName || record.customerName || '—';
+        return (
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="flex shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ width: 30, height: 30, background: `linear-gradient(135deg, ${BRAND}, #fb923c)` }}>
+              {String(name).trim().charAt(0).toUpperCase() || '?'}
+            </span>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-gray-800 truncate max-w-[170px]" title={name}>{name}</div>
+              <div className="text-[11px] text-gray-400 truncate">{record.dealerCode || record.customerPhone || ''}</div>
+            </div>
+          </div>
+        );
+      },
+    },
+    { title: 'Items', key: 'items', width: 70, align: 'center', render: (_, record) => <span className="inline-flex min-w-[26px] justify-center rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-600">{record.items?.length || 0}</span> },
+    { title: 'Amount', dataIndex: 'grandTotal', width: 130, align: 'right', render: value => <span className="text-sm font-bold" style={{ color: NAVY }}>{rupees(value)}</span> },
+    { title: 'Status', dataIndex: 'status', width: 140, render: status => <Pill meta={STATUS_META[status]} fallback={status?.replace(/_/g, ' ')} /> },
+    { title: 'Payment', dataIndex: 'paymentStatus', width: 110, render: status => <Pill meta={PAYMENT_META[status]} fallback={status} /> },
+    {
+      title: '', width: 90, fixed: 'right', align: 'right',
       render: (_, record) => (
-        <Space size="small">
-          <Tooltip title="View"><Button type="text" size="small" icon={<EyeOutlined />} className="text-blue-600" onClick={() => {
-            setViewOrderId(record._id);
-            setViewOrderBranch(record.branch?._id || record.branch || null);
-          }} /></Tooltip>
+        <Space size="small" onClick={event => event.stopPropagation()}>
+          <Tooltip title="View order"><Button type="text" size="small" icon={<EyeOutlined />} style={{ color: NAVY }} onClick={() => openOrder(record)} /></Tooltip>
           {record.status === 'draft' && String(record.branch?._id || record.branch || '') === String(activeBranchId || '') && (
-            <Tooltip title="Delete"><Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => handleDelete(record._id)} /></Tooltip>
+            <Tooltip title="Delete draft"><Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => handleDelete(record._id)} /></Tooltip>
           )}
         </Space>
       ),
@@ -324,7 +413,7 @@ const SalesOrderDashboard = () => {
       <Select placeholder="Product category" value={filters.category} onChange={value => { setProductOptions([]); updateFilters({ category: value, product: undefined }); }} allowClear showSearch optionFilterProp="label" loading={lookupLoading} options={lookups.categories.map(item => ({ value: item._id, label: item.name }))} />
       <Select placeholder="Region" value={filters.region} onChange={value => updateFilters({ region: value })} allowClear showSearch optionFilterProp="label" loading={lookupLoading} disabled={!lookupLoading && !lookupAvailability.regions} notFoundContent={lookupAvailability.regions ? undefined : 'Unavailable for your role'} options={lookups.regions.map(item => ({ value: item._id, label: item.name }))} />
       <Select placeholder="Delivery status" value={filters.deliveryStatus} onChange={value => updateFilters({ deliveryStatus: value })} allowClear options={selectOptions(['assigned', 'in_transit', 'reached', 'delivered', 'partially_delivered', 'failed', 'rescheduled', 'returned'])} />
-      <Select placeholder="Sales executive" value={filters.salesExecutive} onChange={value => updateFilters({ salesExecutive: value })} allowClear showSearch optionFilterProp="label" loading={lookupLoading} disabled={!lookupLoading && !lookupAvailability.salesExecutives} notFoundContent={lookupAvailability.salesExecutives ? undefined : 'Unavailable for your role'} options={lookups.salesExecutives.map(item => ({ value: item._id, label: item.phone ? `${item.name} · ${item.phone}` : item.name }))} />
+      <Select placeholder="Market executive" value={filters.salesExecutive} onChange={value => updateFilters({ salesExecutive: value })} allowClear showSearch optionFilterProp="label" loading={lookupLoading} disabled={!lookupLoading && !lookupAvailability.salesExecutives} notFoundContent={lookupAvailability.salesExecutives ? undefined : 'Unavailable for your role'} options={lookups.salesExecutives.map(item => ({ value: item._id, label: item.phone ? `${item.name} · ${item.phone}` : item.name }))} />
       <Select placeholder="Branch" value={filters.branch} onChange={value => updateFilters({ branch: value })} allowClear showSearch optionFilterProp="label" loading={lookupLoading} disabled={!lookupLoading && !lookupAvailability.branches} notFoundContent={lookupAvailability.branches ? undefined : 'No assigned branches available'} options={lookups.branches.map(item => ({ value: item._id, label: `${item.branchCode || 'Branch'} — ${item.name}` }))} />
       <Select placeholder="Approval status" value={filters.approvalStatus} onChange={value => updateFilters({ approvalStatus: value })} allowClear options={selectOptions(['not_required', 'pending', 'approved', 'rejected'])} />
       <Select placeholder="Reservation status" value={filters.reservationStatus} onChange={value => updateFilters({ reservationStatus: value })} allowClear options={selectOptions(['none', 'reserving', 'reserved', 'partial', 'released', 'consumed'])} />
@@ -346,43 +435,173 @@ const SalesOrderDashboard = () => {
 
   return (
     <div>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+      {/* 1 — Header */}
+      <div className="rounded-2xl mb-4 px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-3" style={{ background: '#f1f5f9', border: '1px solid #e2e8f0', borderLeft: `4px solid ${BRAND}` }}>
         <div>
-          <h1 className="text-2xl font-bold text-gray-800">Sales Order Dashboard</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Manage all dealer and retail sales orders</p>
+          <div className="text-xs uppercase tracking-widest font-semibold" style={{ color: BRAND }}>Sales</div>
+          <h1 className="text-2xl font-extrabold mt-0.5 mb-0" style={{ color: NAVY }}>Sales Order Dashboard</h1>
+          <p className="text-xs text-gray-500 mt-1 mb-0 flex items-center gap-1.5">
+            <CalendarOutlined /> {dayjs().format('dddd, DD MMM YYYY')}
+            <span className="text-gray-300">·</span>
+            <InfoCircleOutlined /> Every sales order is converted from an approved quotation
+          </p>
         </div>
         <Space wrap>
           <Button icon={<ReloadOutlined />} onClick={refresh} loading={loading}>Refresh</Button>
           <ModuleRecycleBin module="sales_order" title="Deleted Sales Orders" onRestore={refresh} />
-          {hasPermission('quotation.management') && <Button type="primary" icon={<PlusOutlined />} size="large" onClick={() => navigate('/sales-purchase/quotation-manager')}>New Quotation</Button>}
+          {hasPermission('quotation.management') && (
+            <Button type="primary" icon={<PlusOutlined />} size="large" style={{ background: BRAND, borderColor: BRAND }} onClick={() => navigate('/sales-purchase/quotation-manager')}>
+              New Quotation
+            </Button>
+          )}
         </Space>
       </div>
 
-      <Alert className="mb-4" type="info" showIcon message="Every Sales Order must be converted from an approved or accepted quotation." />
-
-      <Row gutter={[12, 12]} className="mb-4">
-        <Col xs={24} sm={12} lg={6}><Card size="small"><Statistic title="Today's Sales" value={`₹${Number(stats.todaySales || 0).toLocaleString('en-IN')}`} prefix={<RiseOutlined />} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Total" value={stats.total || 0} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Draft" value={stats.draft || 0} valueStyle={{ color: '#666' }} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Confirmed" value={stats.confirmed || 0} valueStyle={{ color: '#1890ff' }} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Processing" value={stats.processing || 0} valueStyle={{ color: '#fa8c16' }} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Dispatched" value={stats.dispatched || 0} valueStyle={{ color: '#722ed1' }} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Delivered" value={stats.delivered || 0} valueStyle={{ color: '#52c41a' }} /></Card></Col>
-      </Row>
-
-      <div className="flex flex-wrap gap-2 mb-4">
-        {TABS.map(tab => {
-          const isActive = statusFilter === tab.key;
-          return (
-            <button key={tab.key} className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors border flex items-center gap-1.5 ${isActive ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-100 text-gray-700 border-gray-200 hover:bg-gray-200'}`} onClick={() => { setStatusFilter(tab.key); resetPage(); }}>
-              <span>{tab.label}</span>
-              {tab.count != null && <span className={`ml-0.5 px-1.5 py-0.5 rounded-full text-xs ${isActive ? 'bg-white/30' : 'bg-gray-300/60 text-gray-700'}`}>{tab.count}</span>}
-            </button>
-          );
-        })}
+      {/* 2 — Headline numbers */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
+        <KpiCard icon={<ThunderboltOutlined />} label="Today's Sales" value={stats.todaySales || 0} accent={BRAND} note={`${INR.format(stats.todayCount || 0)} order${stats.todayCount === 1 ? '' : 's'} today`} />
+        <KpiCard icon={<RiseOutlined />} label="This Month" value={stats.monthSales || 0} accent={NAVY} trend={stats.monthGrowth} note={stats.monthGrowth === null || stats.monthGrowth === undefined ? `${INR.format(stats.monthCount || 0)} orders · no last-month figure` : `vs ${shortRupees(stats.previousMonthSales)} last month`} />
+        <KpiCard icon={<ShoppingCartOutlined />} label="Avg Order Value" value={stats.averageOrderValue || 0} accent="#0891b2" note={`${INR.format(stats.monthCount || 0)} orders this month`} />
+        <KpiCard
+          icon={<WalletOutlined />}
+          label="Payment Due"
+          value={stats.paymentDue || 0}
+          accent={stats.paymentOverdue > 0 ? '#dc2626' : '#16a34a'}
+          note={stats.paymentOverdue > 0 ? `${shortRupees(stats.paymentOverdue)} overdue · ${INR.format(stats.paymentDueCount || 0)} orders` : `${INR.format(stats.paymentDueCount || 0)} orders awaiting payment`}
+          onClick={() => updateFilters({ paymentStatus: stats.paymentOverdue > 0 ? 'overdue' : 'pending' })}
+        />
       </div>
 
-      <div className="bg-white rounded-lg border border-gray-200 p-3 mb-4">
+      {/* 3 — Order journey: click a step to list those orders */}
+      <div className="rounded-2xl bg-white p-4 mb-4" style={{ border: '1px solid #eef0f4', boxShadow: '0 2px 8px rgba(15, 43, 91, 0.06)' }}>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <div className="text-sm font-bold" style={{ color: NAVY }}>Order journey</div>
+            <div className="text-[11px] text-gray-400">{INR.format(stats.total || 0)} orders in total · click a step to see its orders</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => pickStatus('all')}
+            className="rounded-full px-3 py-1 text-xs font-semibold border transition"
+            style={statusFilter === 'all' ? { background: NAVY, color: '#fff', borderColor: NAVY } : { background: '#fff', color: NAVY, borderColor: '#e2e8f0' }}
+          >
+            All orders · {INR.format(stats.total || 0)}
+          </button>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+          {JOURNEY.map((key, index) => {
+            const meta = STATUS_META[key];
+            const count = statusCount(key);
+            const active = statusFilter === key;
+            const share = journeyTotal ? Math.round((count / journeyTotal) * 100) : 0;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => pickStatus(key)}
+                className="relative text-left rounded-xl p-3 transition hover:-translate-y-0.5"
+                style={{
+                  background: active ? meta.color : `${meta.color}0d`,
+                  border: `1px solid ${active ? meta.color : `${meta.color}33`}`,
+                  color: active ? '#fff' : meta.color,
+                }}
+              >
+                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wide opacity-80">
+                  <span>Step {index + 1}</span>
+                  {index < JOURNEY.length - 1 && <RightOutlined style={{ fontSize: 9 }} />}
+                </div>
+                <div className="mt-1 text-2xl font-extrabold leading-none">{INR.format(count)}</div>
+                <div className="mt-1 text-xs font-semibold truncate">{meta.label}</div>
+                <div className="mt-2 h-1 rounded-full overflow-hidden" style={{ background: active ? 'rgba(255,255,255,0.35)' : `${meta.color}22` }}>
+                  <div className="h-full rounded-full" style={{ width: `${share}%`, background: active ? '#fff' : meta.color }} />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap gap-2 mt-3">
+          {['cancelled', 'expired'].map(key => {
+            const meta = STATUS_META[key];
+            const active = statusFilter === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => pickStatus(key)}
+                className="rounded-full px-3 py-1 text-xs font-semibold border transition"
+                style={active ? { background: meta.color, color: '#fff', borderColor: meta.color } : { background: `${meta.color}0d`, color: meta.color, borderColor: `${meta.color}33` }}
+              >
+                {meta.label} · {INR.format(statusCount(key))}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 4 — Last 7 days and top dealers */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 mb-4">
+        <div className="lg:col-span-2 rounded-2xl bg-white p-4" style={{ border: '1px solid #eef0f4', boxShadow: '0 2px 8px rgba(15, 43, 91, 0.06)' }}>
+          <div className="flex items-center justify-between mb-2">
+            <div>
+              <div className="text-sm font-bold" style={{ color: NAVY }}>Last 7 days</div>
+              <div className="text-[11px] text-gray-400">Confirmed orders onwards, by order date</div>
+            </div>
+            <div className="text-right">
+              <div className="text-lg font-extrabold" style={{ color: BRAND }}>{shortRupees(weekTotal)}</div>
+              <div className="text-[11px] text-gray-400">7-day total</div>
+            </div>
+          </div>
+          <div className="relative">
+            <ResponsiveContainer width="100%" height={170}>
+              <BarChart data={weekTrend} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                <YAxis tickFormatter={shortRupees} tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} width={56} />
+                <ChartTooltip cursor={{ fill: '#fff7f0' }} formatter={(value, _, item) => [`${rupees(value)} · ${item?.payload?.count || 0} orders`, 'Sales']} labelFormatter={(_, payload) => (payload?.[0]?.payload?.date ? dayjs(payload[0].payload.date).format('DD MMM YYYY') : '')} />
+                <Bar dataKey="total" fill={BRAND} radius={[6, 6, 0, 0]} maxBarSize={38} />
+              </BarChart>
+            </ResponsiveContainer>
+            {!weekTotal && (
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                <span className="text-xs text-gray-400 bg-white px-3 py-1 rounded-full border border-gray-100">No sales in the last 7 days</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-white p-4" style={{ border: '1px solid #eef0f4', boxShadow: '0 2px 8px rgba(15, 43, 91, 0.06)' }}>
+          <div className="flex items-center gap-2 mb-3">
+            <span className="flex items-center justify-center rounded-lg text-white" style={{ width: 26, height: 26, background: '#f59e0b' }}><TrophyOutlined /></span>
+            <div>
+              <div className="text-sm font-bold" style={{ color: NAVY }}>Top dealers</div>
+              <div className="text-[11px] text-gray-400">This month, by order value</div>
+            </div>
+          </div>
+          {topDealers.length ? (
+            <div className="space-y-2.5">
+              {topDealers.map((row, index) => (
+                <div key={`${row.name}-${index}`}>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="flex shrink-0 items-center justify-center rounded-full text-[10px] font-bold" style={{ width: 18, height: 18, background: index === 0 ? '#f59e0b' : '#f1f5f9', color: index === 0 ? '#fff' : '#475569' }}>{index + 1}</span>
+                      <span className="truncate font-semibold text-gray-700" title={row.name}>{row.name}</span>
+                    </span>
+                    <span className="shrink-0 font-bold" style={{ color: NAVY }}>{shortRupees(row.total)}</span>
+                  </div>
+                  <div className="mt-1 ml-[26px] h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                    <div className="h-full rounded-full" style={{ width: `${Math.max(4, (row.total / topDealerMax) * 100)}%`, background: `linear-gradient(90deg, ${BRAND}, #fbbf24)` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No orders this month yet" />
+          )}
+        </div>
+      </div>
+
+      {/* 5 — Find orders */}
+      <div className="bg-white rounded-2xl p-3 mb-3" style={{ border: '1px solid #eef0f4' }}>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(220px,1.5fr)_minmax(150px,0.7fr)_minmax(260px,1fr)_auto] gap-3">
           <Input placeholder="Search order #, dealer..." prefix={<SearchOutlined className="text-gray-400" />} value={searchInput} onChange={event => setSearchInput(event.target.value)} allowClear />
           <Select placeholder="Payment status" options={selectOptions(Object.keys(PAYMENT_COLORS))} value={filters.paymentStatus} onChange={value => updateFilters({ paymentStatus: value })} allowClear />
@@ -395,14 +614,24 @@ const SalesOrderDashboard = () => {
         <Collapse ghost className="mt-2" activeKey={advancedOpen ? ['advanced'] : []} onChange={keys => setAdvancedOpen(keys.includes('advanced'))} items={[{ key: 'advanced', label: 'Advanced server filters', children: advancedFilters }]} />
       </div>
 
-      <div className="bg-white rounded-lg border border-gray-200">
+      {/* 6 — Orders */}
+      <div className="bg-white rounded-2xl overflow-hidden" style={{ border: '1px solid #eef0f4', boxShadow: '0 2px 8px rgba(15, 43, 91, 0.06)' }}>
+        <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: '1px solid #f1f5f9' }}>
+          <div className="text-sm font-bold" style={{ color: NAVY }}>
+            {statusFilter === 'all' ? 'All orders' : `${STATUS_META[statusFilter]?.label || statusFilter} orders`}
+            <span className="ml-2 text-xs font-normal text-gray-400">{INR.format(pagination.total || 0)} found · click a row to open</span>
+          </div>
+          {statusFilter !== 'all' && <Button size="small" type="link" onClick={() => pickStatus('all')}>Show all</Button>}
+        </div>
         <Table
           columns={columns}
           dataSource={orders}
           rowKey="_id"
           loading={loading}
           size="middle"
-          scroll={{ x: 1100 }}
+          scroll={{ x: 1000 }}
+          onRow={record => ({ onClick: () => openOrder(record), style: { cursor: 'pointer' } })}
+          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No orders match these filters" /> }}
           pagination={{
             current: pagination.current || 1,
             pageSize: pagination.pageSize || 20,

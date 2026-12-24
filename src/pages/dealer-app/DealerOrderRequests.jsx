@@ -297,7 +297,7 @@ const DealerOrderRequests = () => {
     ) },
     { title: 'Submitted', dataIndex: 'submittedAt', width: 105, render: date },
     { title: 'Dealer', key: 'dealer', width: 190, render: (_, record) => <div><div className="max-w-[180px] truncate text-sm font-medium">{record.dealerSnapshot?.businessName || record.dealer?.businessName || '—'}</div><div className="text-xs text-gray-400">{record.dealerSnapshot?.dealerCode || record.dealer?.dealerCode || 'No code'}</div></div> },
-    { title: 'Sales Executive', dataIndex: 'salesExecutiveName', width: 150, render: (value, record) => value || record.salesExecutive?.name || '—' },
+    { title: 'Market Executive', dataIndex: 'salesExecutiveName', width: 150, render: (value, record) => value || record.salesExecutive?.name || '—' },
     { title: 'Products', key: 'items', width: 75, align: 'center', render: (_, record) => record.items?.length || 0 },
     { title: 'Status', dataIndex: 'status', width: 150, render: (status, record) => (
       <div className="space-y-1">
@@ -439,7 +439,7 @@ const DealerOrderRequests = () => {
           options={dealerOptions.map(dealer => ({ value: dealer._id, label: `${dealer.businessName}${dealer.dealerCode ? ` (${dealer.dealerCode})` : ''}` }))}
         />
         <Select
-          placeholder="Sales executive"
+          placeholder="Market executive"
           allowClear
           showSearch
           optionFilterProp="label"
@@ -526,7 +526,7 @@ const DealerOrderRequests = () => {
     />
 
     <Modal title={`Reject ${rejectRequest?.requestNumber || 'request'}?`} open={Boolean(rejectRequest)} onCancel={() => { setRejectRequest(null); setRejectReason(''); }} onOk={handleReject} okText="Reject Request" okButtonProps={{ danger: true, loading: actionId === rejectRequest?._id }} destroyOnHidden>
-      <p className="mb-2 text-sm text-gray-500">The dealer and the Sales Executive both see this reason in their apps.</p>
+      <p className="mb-2 text-sm text-gray-500">The dealer and the Market Executive both see this reason in their apps.</p>
       <Input.TextArea rows={4} maxLength={1000} showCount value={rejectReason} onChange={event => setRejectReason(event.target.value)} placeholder="Reason for rejection" />
     </Modal>
   </div>;
@@ -942,7 +942,7 @@ const ViewRequestModal = ({ request, onClose, onOpenQuotation }) => (
 
       <Row gutter={[16, 8]}>
         <Col span={12}><span className="text-gray-400">Dealer</span><div className="font-medium">{request.dealerSnapshot?.businessName || '—'}</div></Col>
-        <Col span={12}><span className="text-gray-400">Sales Executive</span><div className="font-medium">{request.salesExecutiveName || request.salesExecutive?.name || '—'}</div></Col>
+        <Col span={12}><span className="text-gray-400">Market Executive</span><div className="font-medium">{request.salesExecutiveName || request.salesExecutive?.name || '—'}</div></Col>
         <Col span={12}><span className="text-gray-400">Submitted</span><div>{dateTime(request.submittedAt || request.createdAt)}</div></Col>
         <Col span={12}><span className="text-gray-400">Revision</span><div>{request.revision}</div></Col>
         <Col span={12}><span className="text-gray-400">Deliver to</span><div>{request.deliveryAddress || <span className="text-gray-400">Dealer's default address</span>}</div></Col>

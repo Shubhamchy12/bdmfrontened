@@ -27,7 +27,7 @@ const SEPerformance = () => {
 
   const columns = [
     { title: '#', render: (_, __, i) => <span className="text-gray-400">{i + 1}</span>, width: 40 },
-    { title: 'Sales Executive', dataIndex: 'executiveName', render: value => <span className="font-medium">{value || 'Unassigned'}</span> },
+    { title: 'Market Executive', dataIndex: 'executiveName', render: value => <span className="font-medium">{value || 'Unassigned'}</span> },
     { title: 'Orders', dataIndex: 'orderCount', width: 80 },
     { title: 'Revenue', dataIndex: 'salesValue', width: 130,
       render: value => <span className="font-semibold">₹{(value || 0).toLocaleString()}</span> },
@@ -45,8 +45,8 @@ const SEPerformance = () => {
     <div>
       <div className="flex justify-between items-center mb-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-800">SE Performance</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Sales, orders, and dealer coverage by sales executive</p>
+          <h1 className="text-2xl font-bold text-gray-800">Market Executive Performance</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Sales, orders, and dealer coverage by market executive</p>
         </div>
         <Button icon={<ReloadOutlined />} onClick={generate} loading={loading}>Refresh</Button>
       </div>

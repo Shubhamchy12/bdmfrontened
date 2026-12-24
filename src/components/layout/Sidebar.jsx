@@ -30,13 +30,15 @@ const Sidebar = ({ onClose }) => {
     const path = location.pathname;
     const sections = getFilteredSections();
 
-    // Returns { itemId, sectionId } for the entry matching the current path.
-    const findActive = (items, sectionId = null) => {
+    // Returns { itemId, sectionId, subIds } for the entry matching the current path.
+    // sectionId is the top-level module; subIds are the nested groups on the way down.
+    const findActive = (items, sectionId = null, subIds = []) => {
       for (const item of items) {
-        const ownSection = sectionId || item.id;
-        if (item.path === path) return { itemId: item.id, sectionId };
+        if (item.path === path) return { itemId: item.id, sectionId, subIds };
         if (item.hasSubmenu && item.items) {
-          const hit = findActive(item.items, ownSection);
+          const hit = sectionId
+            ? findActive(item.items, sectionId, [...subIds, item.id])
+            : findActive(item.items, item.id, []);
           if (hit) return hit;
         }
       }
@@ -47,6 +49,12 @@ const Sidebar = ({ onClose }) => {
     if (found) {
       setActiveItem(found.itemId);
       if (found.sectionId) setExpandedSection(found.sectionId);
+      if (found.subIds.length) {
+        setExpandedSubs((prev) => ({
+          ...prev,
+          ...Object.fromEntries(found.subIds.map((id) => [id, true])),
+        }));
+      }
     } else if (path === '/dashboard') {
       setActiveItem('dashboard');
     }
@@ -83,7 +91,7 @@ const Sidebar = ({ onClose }) => {
       // A module the user can open only one page of shows that page directly,
       // without the module heading (e.g. a receptionist sees just "Add Lead").
       .map((item) => (item.hasSubmenu && item.items.length === 1 && !item.items[0].hasSubmenu
-        ? item.items[0]
+        ? { ...item.items[0], group: item.group }
         : item));
   };
 
@@ -250,9 +258,22 @@ const Sidebar = ({ onClose }) => {
           {visibleSections.length === 0 ? (
             <p className="px-5 text-sm text-gray-400">No modules match “{search.trim()}”.</p>
           ) : (
-            visibleSections.map((section) => (
-              <MenuItem key={section.id} item={section} />
-            ))
+            visibleSections.map((section, index) => {
+              // A small heading appears where a new group of modules starts.
+              const showHeading = !query
+                && section.group
+                && section.group !== visibleSections[index - 1]?.group;
+              return (
+                <div key={section.id}>
+                  {showHeading && (
+                    <p className={`px-5 pb-1 text-[11px] font-semibold tracking-wider text-gray-400 uppercase ${index > 0 ? 'pt-4' : 'pt-1'}`}>
+                      {section.group}
+                    </p>
+                  )}
+                  <MenuItem item={section} />
+                </div>
+              );
+            })
           )}
         </nav>
       </div>

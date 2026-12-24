@@ -321,7 +321,7 @@ const CustomerMaster = () => {
                 <div><span className="text-gray-400">Details: </span>{viewCustomer.projectDetails || '—'}</div>
               </div>
             ) : null}
-            <div><span className="text-gray-400">Assigned Sales Executive: </span>{viewCustomer.assignedSalesExecutive?.name || viewCustomer.assignedSalesExecutive || '—'}</div>
+            <div><span className="text-gray-400">Assigned Market Executive: </span>{viewCustomer.assignedSalesExecutive?.name || viewCustomer.assignedSalesExecutive || '—'}</div>
             {viewCustomer.remarks ? <div><span className="text-gray-400">Remarks: </span>{viewCustomer.remarks}</div> : null}
           </div>
         ) : null}
@@ -425,7 +425,7 @@ const CustomerMaster = () => {
               </Form.Item>
             </Col>
             <Col span={12}>
-              <Form.Item name="assignedSalesExecutive" label="Assigned Sales Executive">
+              <Form.Item name="assignedSalesExecutive" label="Assigned Market Executive">
                 <Input placeholder="SE name or ID" />
               </Form.Item>
             </Col>

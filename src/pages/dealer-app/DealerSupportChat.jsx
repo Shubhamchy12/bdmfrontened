@@ -248,7 +248,7 @@ export default function DealerSupportChat() {
         <Space>
           <Badge count={totalUnread} showZero style={{ backgroundColor: totalUnread ? BRAND : '#bfbfbf' }} />
           {totalAwaiting > 0 && (
-            <Tooltip title="Conversations where the assigned sales executive has unopened dealer messages">
+            <Tooltip title="Conversations where the assigned market executive has unopened dealer messages">
               <Tag color="orange">{totalAwaiting} awaiting SE</Tag>
             </Tooltip>
           )}
@@ -329,7 +329,7 @@ export default function DealerSupportChat() {
                     type="warning"
                     showIcon
                     style={{ marginBottom: 12 }}
-                    message="This dealer has no assigned sales executive"
+                    message="This dealer has no assigned market executive"
                     description="They cannot start new messages from the app until one is assigned. Assign an executive from SE Dealer Assignment."
                   />
                 )}

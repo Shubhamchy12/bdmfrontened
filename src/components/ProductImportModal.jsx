@@ -141,6 +141,11 @@ export default function ProductImportModal({ open, mode, categories = [], brands
         title: (
           <span className="whitespace-nowrap">
             {f?.label || k}{isName && <span className="text-red-500"> *</span>}
+            {f?.extra && (
+              <Tooltip title="New column from your file. Saved with the product under this name.">
+                <Tag color="orange" className="ml-1 !text-[10px] !px-1 !py-0 !leading-4">New</Tag>
+              </Tooltip>
+            )}
             {!isName && (
               <Tooltip title="Hide column (its values are not sent)">
                 <Button

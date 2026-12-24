@@ -139,7 +139,7 @@ export default function SEDealerVisits() {
       ),
     },
     {
-      title: 'Sales Executive',
+      title: 'Market Executive',
       key: 'se',
       render: (_, r) => (r.salesExecutive
         ? <Tag color="blue" icon={<UserOutlined />}>{r.salesExecutive.name}</Tag>
@@ -213,7 +213,7 @@ export default function SEDealerVisits() {
         <div>
           <Title level={4} style={{ margin: 0, color: BRAND }}>SE Dealer Visits Log</Title>
           <Text type="secondary">
-            Field visits recorded by sales executives through the app, with GPS check-in and outcome.
+            Field visits recorded by market executives through the app, with GPS check-in and outcome.
           </Text>
         </div>
         <Button icon={<ReloadOutlined />} onClick={() => load(pagination.current, pagination.pageSize)} loading={loading}>
@@ -347,7 +347,7 @@ export default function SEDealerVisits() {
               <Descriptions.Item label="Dealer Code">{detail.dealerCode || '—'}</Descriptions.Item>
               <Descriptions.Item label="City">{detail.dealerCity || '—'}</Descriptions.Item>
               <Descriptions.Item label="Mobile">{detail.dealerMobile || '—'}</Descriptions.Item>
-              <Descriptions.Item label="Sales Executive">{detail.salesExecutive?.name || '—'}</Descriptions.Item>
+              <Descriptions.Item label="Market Executive">{detail.salesExecutive?.name || '—'}</Descriptions.Item>
               <Descriptions.Item label="Purpose">{PURPOSE_LABEL[detail.purpose] || detail.purpose}</Descriptions.Item>
               <Descriptions.Item label="Status">
                 <Tag color={STATUS_COLOR[detail.status]}>{STATUS_LABEL[detail.status] || detail.status}</Tag>

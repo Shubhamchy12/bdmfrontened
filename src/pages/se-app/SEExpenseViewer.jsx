@@ -182,7 +182,7 @@ export default function SEExpenseViewer() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
         <div>
           <Title level={4} style={{ margin: 0, color: '#FF5F03' }}>SE Expense Viewer</Title>
-          <Text type="secondary">Review and approve expense claims filed by sales executives</Text>
+          <Text type="secondary">Review and approve expense claims filed by market executives</Text>
         </div>
         <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>Refresh</Button>
       </div>
@@ -224,7 +224,7 @@ export default function SEExpenseViewer() {
             />
           </Col>
           <Col xs={24} sm={6}>
-            <Select value={seFilter} onChange={setSeFilter} style={{ width: '100%' }} placeholder="Sales Executive">
+            <Select value={seFilter} onChange={setSeFilter} style={{ width: '100%' }} placeholder="Market Executive">
               <Option value="all">All Executives</Option>
               {salesExecs.map(se => <Option key={se._id} value={se._id}>{se.name}</Option>)}
             </Select>
