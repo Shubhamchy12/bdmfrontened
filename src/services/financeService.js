@@ -1,4 +1,4 @@
-import api from '../config/api.js';
+import api, { createIdempotencyKey } from '../config/api.js';
 
 const financeService = {
   // Dealer Ledger
@@ -40,6 +40,25 @@ const financeService = {
 
   // Cash/Bank Book
   getCashBankEntries: (params) => api.get('/vouchers/cash-bank-book/entries', { params }),
+
+  // Sales Executive customer receipts (Voucher Entry receipt flow)
+  lookupReceiptDealer: (params) => api.get('/se-receipts/dealer-lookup', { params, silent: true }), // page shows not-found itself
+  getReceiptBankAccounts: () => api.get('/se-receipts/bank-accounts'),
+  createSeReceipt: (data, idempotencyKey) => api.post('/se-receipts/receipts', data, {
+    headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() },
+  }),
+  getPendingBankReceipts: (params) => api.get('/se-receipts/bank-pending', { params }),
+  verifyBankReceipt: (id, data) => api.patch(`/se-receipts/payments/${id}/verify-bank`, data),
+
+  // Cash in hand and handover to accountant (OTP)
+  getCashSummary: () => api.get('/cash-handovers/summary'),
+  getHandoverAccountants: () => api.get('/cash-handovers/accountants'),
+  getIncomingHandovers: () => api.get('/cash-handovers/incoming'),
+  getCashHandovers: (params) => api.get('/cash-handovers', { params }),
+  createCashHandover: (data) => api.post('/cash-handovers', data),
+  verifyCashHandover: (id, otp) => api.post(`/cash-handovers/${id}/verify`, { otp }),
+  cancelCashHandover: (id) => api.post(`/cash-handovers/${id}/cancel`),
+  regenerateHandoverOtp: (id) => api.post(`/cash-handovers/${id}/regenerate`),
 };
 
 export default financeService;

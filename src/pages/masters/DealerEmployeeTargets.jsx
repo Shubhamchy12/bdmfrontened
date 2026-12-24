@@ -336,7 +336,7 @@ const DealerEmployeeTargets = () => {
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
-            <AimOutlined /> Dealer Employee Targets
+            <AimOutlined /> Employee Targets
           </h1>
           <p className="mt-1 text-sm text-gray-500">
             Targets dealers have set for their own Dealer App employees, with live achievement.

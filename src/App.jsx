@@ -83,6 +83,7 @@ import SupplierLedger from './pages/finance/SupplierLedger.jsx';
 import ChequeManagement from './pages/finance/ChequeManagement.jsx';
 import VoucherEntry from './pages/finance/VoucherEntry.jsx';
 import CashBankBook from './pages/finance/CashBankBook.jsx';
+import CashHandover from './pages/finance/CashHandover.jsx';
 
 // Week 8 — Dispatch, Warehouse, CRM, Complaints, Approvals
 import DispatchPlanning from './pages/dispatch/DispatchPlanning.jsx';
@@ -156,6 +157,11 @@ import DeliveryHistory from './pages/dispatch/DeliveryHistory.jsx';
 // HRMS Pages
 import EmployeeRegistration from './pages/hrms/EmployeeRegistration.jsx';
 import AttendanceDashboard from './pages/hrms/AttendanceDashboard.jsx';
+import MyProfile from './pages/self/MyProfile.jsx';
+import MyAttendance from './pages/self/MyAttendance.jsx';
+import MySalary from './pages/self/MySalary.jsx';
+import CustomerReviewEntry from './pages/reviews/CustomerReviewEntry.jsx';
+import CustomerReviewsAdmin from './pages/reviews/CustomerReviewsAdmin.jsx';
 import LeaveManagement from './pages/hrms/LeaveManagement.jsx';
 import SalaryProcessing from './pages/hrms/SalaryProcessing.jsx';
 import LoansAdvances from './pages/hrms/LoansAdvances.jsx';
@@ -451,7 +457,7 @@ const App = () => {
         <Route
           path="/masters/dealer-employee-targets"
           element={
-            <ProtectedRoute requiredPermission="dealer.master">
+            <ProtectedRoute requiredAnyPermissions={['dealer.employee.targets.view', 'dealer.master']}>
               <DealerEmployeeTargets />
             </ProtectedRoute>
           }
@@ -584,6 +590,11 @@ const App = () => {
             </ProtectedRoute>
           }
         />
+        <Route path="/me/profile" element={<ProtectedRoute requiredPermission="self.service"><MyProfile /></ProtectedRoute>} />
+        <Route path="/me/attendance" element={<ProtectedRoute requiredPermission="self.service"><MyAttendance /></ProtectedRoute>} />
+        <Route path="/me/salary" element={<ProtectedRoute requiredPermission="self.service"><MySalary /></ProtectedRoute>} />
+        <Route path="/reviews/take" element={<ProtectedRoute requiredPermission="review.entry"><CustomerReviewEntry /></ProtectedRoute>} />
+        <Route path="/reviews/all" element={<ProtectedRoute requiredPermission="review.view.all"><CustomerReviewsAdmin /></ProtectedRoute>} />
         <Route
           path="/hrms/attendance-master"
           element={
@@ -641,7 +652,9 @@ const App = () => {
         <Route path="/finance/cheque-management"
           element={<ProtectedRoute requiredPermission="cheque.view"><ChequeManagement /></ProtectedRoute>} />
         <Route path="/finance/voucher-entry"
-          element={<ProtectedRoute requiredPermission="finance.management"><VoucherEntry /></ProtectedRoute>} />
+          element={<ProtectedRoute requiredAnyPermissions={['finance.management', 'receipt.entry']}><VoucherEntry /></ProtectedRoute>} />
+        <Route path="/finance/cash-handover"
+          element={<ProtectedRoute requiredAnyPermissions={['cash.handover', 'finance.management']}><CashHandover /></ProtectedRoute>} />
         <Route path="/finance/bank-account-master"
           element={<ProtectedRoute requiredPermission="finance.management"><BankAccountMaster /></ProtectedRoute>} />
         <Route path="/finance/cash-bank-book"

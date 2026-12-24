@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Button, Checkbox, Collapse, Input, Space, Tag, Tooltip } from 'antd';
+import { Button, Checkbox, Collapse, Input, Space, Tag } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
 import { buildSidebarPermissionSections } from '../../utils/sidebarPermissions.js';
 
@@ -15,7 +15,7 @@ import { buildSidebarPermissionSections } from '../../utils/sidebarPermissions.j
  * value / onChange: array of permission ids (plugs straight into antd Form.Item).
  */
 
-const SidebarPermissionPicker = ({ value = [], onChange, permissionsConfig = {} }) => {
+const SidebarPermissionPicker = ({ value = [], onChange, permissionsConfig = {}, role }) => {
   const [query, setQuery] = useState('');
 
   const names = useMemo(() => {
@@ -25,42 +25,38 @@ const SidebarPermissionPicker = ({ value = [], onChange, permissionsConfig = {} 
   }, [permissionsConfig]);
 
   const known = useMemo(() => new Set([...names.keys()].filter((id) => id !== '*')), [names]);
-  const sections = useMemo(() => buildSidebarPermissionSections(known), [known]);
+  // Pages this role can see in the sidebar; the full list decides which permissions
+  // belong to a page of their own.
+  const sections = useMemo(() => buildSidebarPermissionSections(known, role), [known, role]);
+  const allSections = useMemo(() => buildSidebarPermissionSections(known), [known]);
+  const pageGrants = useMemo(
+    () => new Set(allSections.flatMap((s) => s.pages.map((p) => p.grant))),
+    [allSections],
+  );
 
-  // Permissions not reachable from any sidebar page, grouped by backend category.
-  const otherGroups = useMemo(() => {
-    // Only a page's main permission counts as "on the sidebar"; the extra ones a page
-    // also accepts (e.g. po.approve) stay selectable below so they can still be granted.
-    const onSidebar = new Set(sections.flatMap((s) => s.pages.map((p) => p.grant)));
-    return Object.entries(permissionsConfig)
-      .map(([category, list]) => ({
-        category,
-        permissions: (list || []).filter((p) => p.id !== '*' && !onSidebar.has(p.id)),
-      }))
-      .filter((group) => group.permissions.length > 0);
-  }, [permissionsConfig, sections]);
+  // Only sidebar pages are listed. Rights inside pages (create, approve, delete…)
+  // are not shown here; they come with the role preset and are kept as they are.
 
   const selected = useMemo(() => new Set(value || []), [value]);
   const emit = (next) => onChange?.([...next]);
 
-  const isPageOn = (page) => page.permissions.some((id) => selected.has(id));
+  // A page counts as ticked by its own permission, or by an extra one it accepts that
+  // is not another page's main permission. So ticking Dealer Master does not also tick
+  // Employee Targets, and unticking a page never removes another page's permission.
+  const ownPermissions = (page) => page.permissions.filter((id) => id === page.grant || !pageGrants.has(id));
+  const isPageOn = (page) => ownPermissions(page).some((id) => selected.has(id));
   const setPage = (page, on) => {
     const next = new Set(selected);
     if (on) next.add(page.grant);
-    else page.permissions.forEach((id) => next.delete(id));
+    else ownPermissions(page).forEach((id) => next.delete(id));
     emit(next);
   };
   const setSection = (section, on) => {
     const next = new Set(selected);
     section.pages.forEach((page) => {
-      if (on) { if (!page.permissions.some((id) => next.has(id))) next.add(page.grant); }
-      else page.permissions.forEach((id) => next.delete(id));
+      if (on) { if (!ownPermissions(page).some((id) => next.has(id))) next.add(page.grant); }
+      else ownPermissions(page).forEach((id) => next.delete(id));
     });
-    emit(next);
-  };
-  const setPermission = (id, on) => {
-    const next = new Set(selected);
-    if (on) next.add(id); else next.delete(id);
     emit(next);
   };
 
@@ -91,42 +87,10 @@ const SidebarPermissionPicker = ({ value = [], onChange, permissionsConfig = {} 
         children: (
           <div className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
             {pages.map((page) => (
-              <Tooltip
-                key={page.key}
-                title={`Permission: ${page.permissions.map((id) => names.get(id) || id).join(' / ')}`}
-                placement="topLeft"
-              >
-                <Checkbox checked={isPageOn(page)} onChange={(event) => setPage(page, event.target.checked)}>
-                  {page.group ? <span className="text-gray-400">{page.group} › </span> : null}
-                  {page.title}
-                  {page.roles?.length ? <span className="ml-1 text-[10px] text-gray-400">(owner only)</span> : null}
-                </Checkbox>
-              </Tooltip>
-            ))}
-          </div>
-        ),
-      };
-    })
-    .filter(Boolean);
-
-  const otherItems = otherGroups
-    .map((group) => {
-      const permissions = matches(group.category) ? group.permissions : group.permissions.filter((p) => matches(p.name) || matches(p.id));
-      if (!permissions.length) return null;
-      const onCount = group.permissions.filter((p) => selected.has(p.id)).length;
-      return {
-        key: `other:${group.category}`,
-        label: (
-          <span className="flex items-center gap-2">
-            <span>{group.category}</span>
-            <Tag color={onCount ? 'blue' : 'default'}>{onCount}/{group.permissions.length}</Tag>
-          </span>
-        ),
-        children: (
-          <div className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
-            {permissions.map((p) => (
-              <Checkbox key={p.id} checked={selected.has(p.id)} onChange={(event) => setPermission(p.id, event.target.checked)}>
-                {p.name}
+              <Checkbox key={page.key} checked={isPageOn(page)} onChange={(event) => setPage(page, event.target.checked)}>
+                {page.group ? <span className="text-gray-400">{page.group} › </span> : null}
+                {page.title}
+                {page.roles?.length ? <span className="ml-1 text-[10px] text-gray-400">(owner only)</span> : null}
               </Checkbox>
             ))}
           </div>
@@ -134,6 +98,7 @@ const SidebarPermissionPicker = ({ value = [], onChange, permissionsConfig = {} 
       };
     })
     .filter(Boolean);
+
 
   return (
     <div className="rounded-md border border-gray-200 p-3">
@@ -150,24 +115,25 @@ const SidebarPermissionPicker = ({ value = [], onChange, permissionsConfig = {} 
           <Button size="small" onClick={() => emit(new Set([...selected, ...sections.flatMap((s) => s.pages.map((p) => p.grant))]))}>
             Select all pages
           </Button>
-          <Button size="small" onClick={() => emit(new Set())}>Clear all</Button>
+          {/* Unticks every listed page; in-page rights from the role preset stay. */}
+          <Button
+            size="small"
+            onClick={() => {
+              const next = new Set(selected);
+              sections.forEach((s) => s.pages.forEach((p) => ownPermissions(p).forEach((id) => next.delete(id))));
+              emit(next);
+            }}
+          >
+            Clear all
+          </Button>
         </Space>
-        <span className="text-xs text-gray-500">{selected.size} selected</span>
+        <span className="text-xs text-gray-500">{sections.reduce((n, s) => n + s.pages.filter(isPageOn).length, 0)} pages selected</span>
       </div>
 
       <div className="mb-2 text-xs text-gray-500">
-        Sidebar pages — tick what this user should see. Pages that share one permission are ticked together.
+        Sidebar pages — tick what this user should see.
       </div>
       <Collapse size="small" items={sectionItems} />
-
-      {otherItems.length > 0 && (
-        <>
-          <div className="mb-2 mt-4 text-xs text-gray-500">
-            Actions &amp; other permissions — rights inside pages (create, approve, delete…) and app access.
-          </div>
-          <Collapse size="small" items={otherItems} />
-        </>
-      )}
     </div>
   );
 };

@@ -352,6 +352,8 @@ const UserManagement = () => {
   const handleSaveUser = async () => {
     try {
       const values = await form.validateFields();
+      // One branch per user: it is always the default branch too.
+      values.defaultBranch = (values.assignedBranches || [])[0] || undefined;
       if (values.defaultBranch && !(values.assignedBranches || []).includes(values.defaultBranch)) {
         message.error('Default branch must be selected in Assigned Branches');
         return;
@@ -965,12 +967,23 @@ const UserManagement = () => {
             </Form.Item>
           </div>
           {/* Full width: the picker mirrors the sidebar sections and needs the room. */}
-          <Form.Item noStyle shouldUpdate={(previous, current) => previous.permissionMode !== current.permissionMode}>
-            {() => (form.getFieldValue('permissionMode') === 'custom' ? (
-              <Form.Item name="permissions" label="Custom Permissions">
-                <SidebarPermissionPicker permissionsConfig={permissionsConfig} />
-              </Form.Item>
-            ) : null)}
+          <Form.Item noStyle shouldUpdate={(previous, current) => previous.permissionMode !== current.permissionMode || previous.role !== current.role}>
+            {() => {
+              if (form.getFieldValue('permissionMode') !== 'custom') return null;
+              // The page list depends on the role, so nothing is offered until one is chosen.
+              if (!form.getFieldValue('role')) {
+                return (
+                  <div className="mb-4 rounded-md border border-dashed border-gray-300 bg-gray-50 px-3 py-6 text-center text-sm text-gray-500">
+                    Select a role first to choose this user&apos;s pages.
+                  </div>
+                );
+              }
+              return (
+                <Form.Item name="permissions" label="Custom Permissions">
+                  <SidebarPermissionPicker permissionsConfig={permissionsConfig} role={form.getFieldValue('role')} />
+                </Form.Item>
+              );
+            }}
           </Form.Item>
 
           <AccountAccessPreview
@@ -986,16 +999,19 @@ const UserManagement = () => {
             <Form.Item
               name="assignedCompanies"
               label="Assigned Companies"
-              rules={[{ required: companies.length > 0, type: 'array', min: companies.length > 0 ? 1 : 0, message: 'Select at least one company first' }]}
+              rules={[{ required: companies.length > 0, type: 'array', min: companies.length > 0 ? 1 : 0, message: 'Select a company first' }]}
+              // One company per user. The API still takes an array, so the single
+              // pick is stored as a one-item list.
+              getValueProps={(value) => ({ value: Array.isArray(value) ? value[0] : value })}
+              normalize={(value) => (value ? [value] : [])}
             >
               <Select
-                mode="multiple"
                 showSearch
                 allowClear
                 optionFilterProp="label"
                 placeholder="Select company first"
                 options={companies.map((company) => ({ value: company._id, label: company.tradeName ? `${company.legalName} (${company.tradeName})` : company.legalName }))}
-                onChange={handleCompanyChange}
+                onChange={(value) => handleCompanyChange(value ? [value] : [])}
               />
             </Form.Item>
           </div>
@@ -1007,24 +1023,29 @@ const UserManagement = () => {
               const toOption = (branch) => ({ value: branch._id, label: `${branch.branchCode} — ${branch.name}` });
               return (
                 <div className="grid grid-cols-1 gap-0 md:grid-cols-2 md:gap-4">
-                  <Form.Item name="assignedBranches" label="Assigned Branches" rules={[{ required: branches.length > 0, type: 'array', min: branches.length > 0 ? 1 : 0, message: 'Assign at least one branch' }]}>
+                  <Form.Item
+                    name="assignedBranches"
+                    label="Assigned Branch"
+                    rules={[{ required: branches.length > 0, type: 'array', min: branches.length > 0 ? 1 : 0, message: 'Assign a branch' }]}
+                    // One branch per user, stored as a one-item list for the API.
+                    getValueProps={(value) => ({ value: Array.isArray(value) ? value[0] : value })}
+                    normalize={(value) => (value ? [value] : [])}
+                  >
                     <Select
-                      mode="multiple"
                       showSearch
+                      allowClear
                       optionFilterProp="label"
                       disabled={companies.length > 0 && !selectedCompanies.length}
-                      placeholder={companies.length > 0 && !selectedCompanies.length ? 'Select a company first' : 'Select branches'}
+                      placeholder={companies.length > 0 && !selectedCompanies.length ? 'Select a company first' : 'Select branch'}
                       notFoundContent="No branches are linked to the selected company"
                       options={availableBranches.map(toOption)}
-                      onChange={(selected) => {
-                        const currentDefault = form.getFieldValue('defaultBranch');
-                        if (currentDefault && !selected.includes(currentDefault)) form.setFieldValue('defaultBranch', undefined);
-                      }}
+                      // With a single branch, it is also the default branch.
+                      onChange={(selected) => form.setFieldValue('defaultBranch', selected || undefined)}
                     />
                   </Form.Item>
                   <Form.Item name="defaultBranch" label="Default Branch">
                     <Select
-                      allowClear
+                      disabled
                       options={availableBranches
                         .filter((branch) => (form.getFieldValue('assignedBranches') || []).includes(branch._id))
                         .map(toOption)}
@@ -1222,33 +1243,9 @@ const PermissionDrawer = ({
   };
 
   const toggle = (permission) => {
-    const isAdding = !selectedSet.has(permission.id);
-    const warning = sensitivePermissions[permission.id];
-    const apply = () => setSelectedPermissions((previous) => (previous.includes(permission.id)
+    setSelectedPermissions((previous) => (previous.includes(permission.id)
       ? previous.filter((item) => item !== permission.id)
       : [...previous, permission.id]));
-
-    // Approval authority and administrative control get a deliberate second step.
-    if (isAdding && warning) {
-      Modal.confirm({
-        title: `Grant "${permission.name}"?`,
-        icon: <ExclamationCircleOutlined style={{ color: '#d46b08' }} />,
-        content: (
-          <div>
-            <p className="mb-2">{warning}</p>
-            <p className="text-xs text-gray-500">
-              Granting this to {user.name} ({roleInfo[user.role]?.name || user.role}) is not reversible from an audit
-              point of view â€” the change is recorded either way.
-            </p>
-          </div>
-        ),
-        okText: 'Grant',
-        okButtonProps: { danger: true },
-        onOk: apply,
-      });
-      return;
-    }
-    apply();
   };
 
   const setMany = (ids, shouldSelect) => setSelectedPermissions((previous) => (shouldSelect

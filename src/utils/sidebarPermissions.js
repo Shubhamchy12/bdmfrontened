@@ -15,8 +15,18 @@ const pagePermissions = (item, known) => {
  * `permissions` are every id that makes the sidebar show the page (any one is enough);
  * `grant` is the page's main permission, the one ticked when the page is selected.
  */
-export const buildSidebarPermissionSections = (known) => {
+export const buildSidebarPermissionSections = (known, role) => {
+  // Same role rules as the sidebar: a page (or its parent group) can be limited to
+  // some roles or hidden from others. Without a role every page is listed.
+  const visibleForRole = (item) => {
+    if (!role) return true;
+    if (item.roles?.length && !item.roles.includes(role)) return false;
+    if (item.excludeRoles?.length && item.excludeRoles.includes(role)) return false;
+    return true;
+  };
+
   const flatten = (items, depth, trail) => items.flatMap((item) => {
+    if (!visibleForRole(item)) return [];
     if (item.hasSubmenu && item.items?.length) {
       return flatten(item.items, depth + 1, [...trail, item.title]);
     }
@@ -37,6 +47,7 @@ export const buildSidebarPermissionSections = (known) => {
 
   return getRoleMenuSections()
     .filter(Boolean)
+    .filter(visibleForRole)
     .map((section) => {
       const pages = section.hasSubmenu && section.items?.length
         ? flatten(section.items, 0, [])

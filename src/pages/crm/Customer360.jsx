@@ -1,108 +1,71 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
+import { Table, Button, Input, Tag, message, Row, Col, Card, Tabs, Divider, Modal, Empty, Spin } from 'antd';
 import {
-  Table, Button, Select, Tag, message,
-  Row, Col, Card, Statistic, Tabs, Divider, Space, Modal
-} from 'antd';
-import { ReloadOutlined, UserOutlined, BookOutlined, ShoppingOutlined, CreditCardOutlined, WarningOutlined, DollarOutlined, TeamOutlined, EyeOutlined } from '@ant-design/icons';
-import { useNavigate } from 'react-router-dom';
+  UserOutlined, ShoppingOutlined, CreditCardOutlined, WarningOutlined, DollarOutlined, TeamOutlined,
+  EyeOutlined, SearchOutlined, ClockCircleOutlined, AppstoreOutlined, CloseCircleOutlined,
+} from '@ant-design/icons';
 import crmService from '../../services/crmService.js';
-import masterService from '../../services/masterService.js';
 import salesService from '../../services/salesService.js';
 import SalesOrderView from '../sales/SalesOrderView.jsx';
 import PaymentDetailModal from '../../components/payments/PaymentDetailModal.jsx';
 import { ProductImage } from '../../components/ImageLightbox.jsx';
 
-const Customer360 = () => {
-  const navigate = useNavigate();
-  const [dealers, setDealers] = useState([]);
-  const [dealersLoading, setDealersLoading] = useState(false);
-  const [selectedDealerId, setSelectedDealerId] = useState(null);
-  const [dealerDetail, setDealerDetail] = useState(null);
-  const [profileLoading, setProfileLoading] = useState(false);
+const money = v => `₹${(Number(v) || 0).toLocaleString('en-IN')}`;
+const fmtDate = v => (v ? new Date(v).toLocaleDateString('en-IN') : '—');
+const qty = v => (Number(v) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
-  const [orders, setOrders] = useState([]);
-  const [ordersLoading, setOrdersLoading] = useState(false);
-  const [payments, setPayments] = useState([]);
-  const [paymentsLoading, setPaymentsLoading] = useState(false);
-  const [complaints, setComplaints] = useState([]);
-  const [complaintsLoading, setComplaintsLoading] = useState(false);
+const Customer360 = () => {
+  const [mobile, setMobile] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [searched, setSearched] = useState(false);
+  const [searchedMobile, setSearchedMobile] = useState('');
+  const [notFound, setNotFound] = useState(false);
+  const [matches, setMatches] = useState([]);
+  const [details, setDetails] = useState(null);
+
   const [viewOrderId, setViewOrderId] = useState(null);
   const [viewPayment, setViewPayment] = useState(null);
   const [viewComplaint, setViewComplaint] = useState(null);
 
-  const [orderStats, setOrderStats] = useState({ total: 0, totalAmount: 0, paid: 0, balance: 0, openComplaints: 0 });
+  const isValid = /^\d{10}$/.test(mobile);
 
-  useEffect(() => {
-    setDealersLoading(true);
-    masterService.getDealers({ limit: 200, status: 'active' })
-      .then(r => { if (r.success) setDealers(r.data || []); })
-      .catch(() => {})
-      .finally(() => setDealersLoading(false));
-  }, []);
+  const resetResults = () => { setSearched(false); setNotFound(false); setMatches([]); setDetails(null); };
 
-  const loadDealerProfile = useCallback(async (dealerId) => {
-    if (!dealerId) return;
-    setProfileLoading(true);
+  const clearAll = () => { setMobile(''); setSearchedMobile(''); resetResults(); };
+
+  const runLookup = async (number, pick) => {
+    setLoading(true);
     try {
-      const res = await masterService.getDealer(dealerId);
-      if (res.success) setDealerDetail(res.data);
-    } catch (err) { message.error(err.message); }
-    finally { setProfileLoading(false); }
-  }, []);
-
-  const loadOrders = useCallback(async (dealerId) => {
-    if (!dealerId) return;
-    setOrdersLoading(true);
-    try {
-      const res = await salesService.getOrders({ dealer: dealerId, limit: 10 });
+      const res = await crmService.lookupCustomer360({ mobile: number, ...(pick ? { type: pick.type, id: pick.id } : {}) });
       if (res.success) {
-        const data = res.data || [];
-        setOrders(data);
-        const totalAmount = data.reduce((s, o) => s + (o.grandTotal || 0), 0);
-        const paid = data.reduce((s, o) => s + (o.paidAmount || 0), 0);
-        setOrderStats(prev => ({
-          ...prev, total: data.length, totalAmount, paid, balance: totalAmount - paid,
-        }));
+        const data = res.data || {};
+        setNotFound(false);
+        setMatches(data.details ? [] : data.matches || []);
+        setDetails(data.details || null);
       }
-    } catch { setOrders([]); }
-    finally { setOrdersLoading(false); }
-  }, []);
-
-  const loadPayments = useCallback(async (dealerId) => {
-    if (!dealerId) return;
-    setPaymentsLoading(true);
-    try {
-      const res = await salesService.getPayments({ dealer: dealerId, limit: 10 });
-      if (res.success) setPayments(res.data || []);
-    } catch { setPayments([]); }
-    finally { setPaymentsLoading(false); }
-  }, []);
-
-  const loadComplaints = useCallback(async (dealerId) => {
-    if (!dealerId) return;
-    setComplaintsLoading(true);
-    try {
-      const res = await crmService.getComplaints({ dealer: dealerId, limit: 10 });
-      if (res.success) {
-        const data = res.data || [];
-        setComplaints(data);
-        setOrderStats(prev => ({ ...prev, openComplaints: data.filter(c => ['open', 'in_progress'].includes(c.status)).length }));
+    } catch (err) {
+      if (err?.status === 404) {
+        setNotFound(true); setMatches([]); setDetails(null);
+      } else {
+        message.error(err.message || 'Unable to search');
+        setNotFound(false); setMatches([]); setDetails(null);
       }
-    } catch { setComplaints([]); }
-    finally { setComplaintsLoading(false); }
-  }, []);
+    } finally { setLoading(false); }
+  };
 
-  const handleDealerSelect = (dealerId) => {
-    setSelectedDealerId(dealerId);
-    setDealerDetail(null);
-    setOrders([]); setPayments([]); setComplaints([]);
-    setOrderStats({ total: 0, totalAmount: 0, paid: 0, balance: 0, openComplaints: 0 });
-    if (dealerId) {
-      loadDealerProfile(dealerId);
-      loadOrders(dealerId);
-      loadPayments(dealerId);
-      loadComplaints(dealerId);
-    }
+  const handleSearch = () => {
+    if (!isValid || loading) return;
+    setSearched(true);
+    setSearchedMobile(mobile);
+    setDetails(null); setMatches([]); setNotFound(false);
+    runLookup(mobile);
+  };
+
+  const handleChange = e => {
+    const next = e.target.value.replace(/\D/g, '').slice(0, 10);
+    setMobile(next);
+    // Editing the number discards whatever was shown for the previous one.
+    if (searched && next !== searchedMobile) resetResults();
   };
 
   const openPayment = async record => {
@@ -119,70 +82,86 @@ const Customer360 = () => {
     } catch (err) { message.error(err.message || 'Unable to load complaint details'); }
   };
 
+  const viewBtn = onClick => <Button type="text" size="small" icon={<EyeOutlined />} className="text-blue-600" onClick={onClick} />;
+
+  const itemColumns = [
+    { title: 'Product', key: 'product',
+      render: (_, r) => (<div><div className="text-sm font-medium">{r.productName || '—'}</div><div className="text-xs text-gray-400">{r.productCode}</div></div>) },
+    { title: 'Quantity', key: 'qty', width: 120, align: 'right', render: (_, r) => `${qty(r.totalQuantity)} ${r.unit || ''}` },
+    { title: 'Orders', dataIndex: 'orderCount', width: 80, align: 'right' },
+    { title: 'Amount', dataIndex: 'totalAmount', width: 120, align: 'right',
+      render: v => <span className="font-semibold text-sm">{money(v)}</span> },
+    { title: 'Last Purchased', dataIndex: 'lastPurchasedAt', width: 120, render: v => <span className="text-xs">{fmtDate(v)}</span> },
+  ];
+
   const orderColumns = [
     { title: 'Order #', dataIndex: 'orderNumber', width: 110,
       render: v => <span className="font-mono text-xs text-blue-600 font-medium">{v}</span> },
-    { title: 'Date', dataIndex: 'orderDate', width: 100,
-      render: v => <span className="text-xs">{new Date(v).toLocaleDateString('en-IN')}</span> },
-    { title: 'Items', key: 'items', width: 60, render: (_, r) => r.items?.length || 0 },
+    { title: 'Date', dataIndex: 'orderDate', width: 100, render: v => <span className="text-xs">{fmtDate(v)}</span> },
+    { title: 'Items', dataIndex: 'itemCount', width: 60 },
     { title: 'Amount', dataIndex: 'grandTotal', width: 110,
-      render: v => <span className="font-semibold text-sm">₹{(v || 0).toLocaleString()}</span> },
-    { title: 'Status', dataIndex: 'status', width: 110,
-      render: s => <Tag color="blue">{s?.replace(/_/g, ' ')}</Tag> },
+      render: v => <span className="font-semibold text-sm">{money(v)}</span> },
+    { title: 'Status', dataIndex: 'status', width: 120,
+      render: s => <Tag color={s === 'delivered' ? 'green' : s === 'cancelled' ? 'red' : 'blue'}>{s?.replace(/_/g, ' ')}</Tag> },
     { title: 'Payment', dataIndex: 'paymentStatus', width: 90,
       render: s => <Tag color={s === 'paid' ? 'green' : s === 'partial' ? 'blue' : 'orange'}>{s}</Tag> },
-    { title: 'Actions', width: 65, render: (_, record) => <Button type="text" size="small" icon={<EyeOutlined />} className="text-blue-600" onClick={() => setViewOrderId(record._id)} /> },
+    { title: 'Actions', width: 65, render: (_, record) => viewBtn(() => setViewOrderId(record._id)) },
   ];
 
   const paymentColumns = [
     { title: 'Receipt #', dataIndex: 'paymentNumber', width: 120,
       render: v => <span className="font-mono text-xs text-green-600 font-medium">{v}</span> },
-    { title: 'Date', dataIndex: 'paymentDate', width: 100,
-      render: v => <span className="text-xs">{v ? new Date(v).toLocaleDateString('en-IN') : '—'}</span> },
-    { title: 'Method', dataIndex: 'paymentMode', width: 100,
-      render: v => <Tag>{v?.replace(/_/g, ' ')}</Tag> },
+    { title: 'Date', dataIndex: 'paymentDate', width: 100, render: v => <span className="text-xs">{fmtDate(v)}</span> },
+    { title: 'Method', dataIndex: 'paymentMode', width: 100, render: v => <Tag>{v?.replace(/_/g, ' ')}</Tag> },
     { title: 'Amount', dataIndex: 'amount', width: 110,
-      render: v => <span className="font-semibold text-sm text-green-700">₹{(v || 0).toLocaleString()}</span> },
+      render: v => <span className="font-semibold text-sm text-green-700">{money(v)}</span> },
     { title: 'Status', dataIndex: 'status', width: 90,
       render: s => <Tag color={s === 'confirmed' ? 'green' : 'orange'}>{s}</Tag> },
-    { title: 'Actions', width: 65, render: (_, record) => <Button type="text" size="small" icon={<EyeOutlined />} className="text-blue-600" onClick={() => openPayment(record)} /> },
+    { title: 'Actions', width: 65, render: (_, record) => viewBtn(() => openPayment(record)) },
   ];
 
   const complaintColumns = [
     { title: 'Complaint #', dataIndex: 'complaintNumber', width: 120,
       render: v => <span className="font-mono text-xs text-red-600 font-medium">{v}</span> },
-    { title: 'Date', dataIndex: 'createdAt', width: 100,
-      render: v => <span className="text-xs">{v ? new Date(v).toLocaleDateString('en-IN') : '—'}</span> },
-    { title: 'Category', dataIndex: 'category', width: 130,
-      render: v => <Tag color="orange">{v?.replace(/_/g, ' ')}</Tag> },
+    { title: 'Date', dataIndex: 'createdAt', width: 100, render: v => <span className="text-xs">{fmtDate(v)}</span> },
+    { title: 'Category', dataIndex: 'category', width: 130, render: v => <Tag color="orange">{v?.replace(/_/g, ' ')}</Tag> },
     { title: 'Priority', dataIndex: 'priority', width: 90,
       render: v => <Tag color={v === 'critical' ? 'red' : v === 'high' ? 'orange' : 'default'}>{v}</Tag> },
-    { title: 'Status', dataIndex: 'status', width: 100,
-      render: s => <Tag color={s === 'resolved' ? 'green' : s === 'open' ? 'red' : 'blue'}>{s}</Tag> },
-    { title: 'Actions', width: 65, render: (_, record) => <Button type="text" size="small" icon={<EyeOutlined />} className="text-blue-600" onClick={() => openComplaint(record)} /> },
+    { title: 'Status', dataIndex: 'status', width: 120,
+      render: s => <Tag color={s === 'resolved' || s === 'closed' ? 'green' : s === 'open' ? 'red' : 'blue'}>{s?.replace(/_/g, ' ')}</Tag> },
+    { title: 'Actions', width: 65, render: (_, record) => viewBtn(() => openComplaint(record)) },
   ];
 
-  const tabItems = [
+  const profile = details?.profile;
+  const summary = details?.orderSummary || {};
+  const isDealer = details?.type === 'dealer';
+
+  const table = (columns, data, x) => (
+    <Table columns={columns} dataSource={data || []} rowKey={r => r._id || `${r.product}-${r.unit}`}
+      size="small" pagination={false} scroll={{ x }} />
+  );
+
+  const tabItems = details ? [
+    { key: 'items', label: <span><AppstoreOutlined className="mr-1" />Items Purchased ({details.itemsPurchased.length})</span>,
+      children: table(itemColumns, details.itemsPurchased, 640) },
+    { key: 'pending', label: <span><ClockCircleOutlined className="mr-1" />Pending Orders ({summary.pendingOrders || 0})</span>,
+      children: table(orderColumns, details.pendingOrders, 700) },
     { key: 'orders', label: <span><ShoppingOutlined className="mr-1" />Orders</span>,
-      children: <Table columns={orderColumns} dataSource={orders} rowKey="_id" loading={ordersLoading}
-        size="small" pagination={false} scroll={{ x: 700 }} /> },
+      children: table(orderColumns, details.recentOrders, 700) },
     { key: 'payments', label: <span><CreditCardOutlined className="mr-1" />Payments</span>,
-      children: <Table columns={paymentColumns} dataSource={payments} rowKey="_id" loading={paymentsLoading}
-        size="small" pagination={false} scroll={{ x: 600 }} /> },
+      children: table(paymentColumns, details.recentPayments, 600) },
     { key: 'complaints', label: <span><WarningOutlined className="mr-1" />Complaints</span>,
-      children: <Table columns={complaintColumns} dataSource={complaints} rowKey="_id" loading={complaintsLoading}
-        size="small" pagination={false} scroll={{ x: 600 }} /> },
-    { key: 'ledger', label: <span><BookOutlined className="mr-1" />Ledger</span>,
-      children: (
-        <div className="py-8 text-center">
-          <p className="text-gray-500 mb-4">View full transaction ledger for this dealer</p>
-          <Button type="primary" icon={<BookOutlined />}
-            onClick={() => navigate(`/finance/dealer-ledger`)}>
-            Go to Dealer Ledger
-          </Button>
-        </div>
-      )},
-  ];
+      children: table(complaintColumns, details.complaints, 600) },
+  ] : [];
+
+  const stats = details ? [
+    ['Total Orders', summary.totalOrders || 0, '#1890ff', ShoppingOutlined],
+    ['Total Purchases', money(summary.totalAmount), '#722ed1', DollarOutlined],
+    ['Total Paid', money(summary.totalPaid), '#52c41a', CreditCardOutlined],
+    ['Balance Due', money(summary.balance), '#f5222d', DollarOutlined],
+    ['Pending Orders', `${summary.pendingOrders || 0}${summary.pendingOrders ? ` (${money(summary.pendingAmount)})` : ''}`, '#faad14', ClockCircleOutlined],
+    ['Open Complaints', details.openComplaints || 0, '#fa8c16', WarningOutlined],
+  ] : [];
 
   return (
     <div>
@@ -191,71 +170,97 @@ const Customer360 = () => {
           <h1 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
             <TeamOutlined className="text-indigo-600 text-xl" /> Customer 360°
           </h1>
-          <p className="text-sm text-gray-500 mt-0.5">Complete dealer profile — orders, payments, complaints & ledger</p>
+          <p className="text-sm text-gray-500 mt-0.5">Search a customer by their full 10-digit mobile number to see orders, purchases, payments, balance & complaints</p>
         </div>
       </div>
 
       <div className="bg-white rounded-lg border border-gray-200 p-4 mb-4">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <UserOutlined className="text-gray-400 text-lg" />
-          <Select showSearch optionFilterProp="label" placeholder="Select a dealer to view their 360° profile..."
-            className="w-96" value={selectedDealerId || undefined}
-            onChange={handleDealerSelect} loading={dealersLoading}
-            options={dealers.map(d => ({ value: d._id, label: `${d.businessName} (${d.dealerCode}) — ${d.city || ''}` }))} />
-          {selectedDealerId && <Button icon={<ReloadOutlined />} onClick={() => handleDealerSelect(selectedDealerId)}>Refresh</Button>}
+          <Input
+            className="w-72"
+            placeholder="Search customer by mobile number"
+            value={mobile}
+            onChange={handleChange}
+            onPressEnter={handleSearch}
+            maxLength={10}
+            inputMode="numeric"
+            autoComplete="off"
+            allowClear={false}
+            prefix={<span className="text-gray-400 text-xs">+91</span>}
+          />
+          <Button type="primary" icon={<SearchOutlined />} disabled={!isValid} loading={loading} onClick={handleSearch}>Search</Button>
+          <Button icon={<CloseCircleOutlined />} onClick={clearAll} disabled={!mobile && !searched}>Clear</Button>
+        </div>
+        <div className="text-xs text-gray-400 mt-2 ml-8">
+          {mobile && !isValid ? `${mobile.length}/10 digits entered. ` : ''}Enter the full 10-digit mobile number
         </div>
       </div>
 
-      {!selectedDealerId ? (
+      {!searched ? (
         <div className="bg-white rounded-lg border border-gray-200 py-24 text-center">
           <TeamOutlined className="mx-auto mb-4 text-gray-300 text-5xl" />
-          <h3 className="text-lg font-medium text-gray-400">Select a dealer to view their 360° profile</h3>
-          <p className="text-sm text-gray-400 mt-1">Choose a dealer from the dropdown above</p>
+          <h3 className="text-lg font-medium text-gray-400">Search a customer by mobile number</h3>
+          <p className="text-sm text-gray-400 mt-1">Enter the full 10-digit mobile number above to view the customer's 360° profile</p>
         </div>
-      ) : (
+      ) : loading ? (
+        <div className="bg-white rounded-lg border border-gray-200 py-24 text-center"><Spin /></div>
+      ) : notFound ? (
+        <div className="bg-white rounded-lg border border-gray-200 py-20">
+          <Empty description={<span className="text-gray-500">No customer found for this number</span>} />
+        </div>
+      ) : matches.length > 0 ? (
+        <div className="bg-white rounded-lg border border-gray-200 p-4">
+          <h3 className="font-semibold text-gray-700 mb-1">Multiple customers use this number</h3>
+          <p className="text-xs text-gray-400 mb-3">Select one to view details</p>
+          <div className="space-y-2">
+            {matches.map(m => (
+              <div key={`${m.type}-${m.id}`} className="flex items-center justify-between border border-gray-100 rounded-lg px-3 py-2 hover:bg-gray-50">
+                <div>
+                  <div className="font-medium text-sm text-gray-800">{m.name}</div>
+                  <div className="text-xs text-gray-400">{m.code}{m.city ? ` · ${m.city}` : ''}</div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <Tag color={m.type === 'dealer' ? 'purple' : 'cyan'}>{m.type}</Tag>
+                  <Button size="small" type="primary" onClick={() => runLookup(searchedMobile, m)}>View</Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : details ? (
         <div>
           <Row gutter={16} className="mb-4">
-            {/* Left: Dealer Info Card */}
-            <Col span={7}>
-              <Card size="small" loading={profileLoading} className="h-full border-indigo-100">
+            <Col span={8}>
+              <Card size="small" className="h-full border-indigo-100">
                 <div className="flex items-center gap-2 mb-3">
                   <div className="w-10 h-10 rounded-full bg-indigo-100 flex items-center justify-center">
                     <UserOutlined className="text-indigo-600 text-lg" />
                   </div>
                   <div>
-                    <div className="font-bold text-gray-800">{dealerDetail?.businessName || '...'}</div>
-                    <div className="text-xs text-gray-400">{dealerDetail?.dealerCode}</div>
+                    <div className="font-bold text-gray-800">{profile.name}</div>
+                    <div className="text-xs text-gray-400">{profile.code} <Tag className="ml-1" color={isDealer ? 'purple' : 'cyan'}>{details.type}</Tag></div>
                   </div>
                 </div>
                 <Divider className="my-2" />
-                {dealerDetail && (
-                  <div className="space-y-1 text-xs">
-                    {[['City', dealerDetail.city],['Mobile', dealerDetail.mobile],['GSTIN', dealerDetail.gstin || '—'],
-                      ['Type', dealerDetail.dealerType?.name || dealerDetail.dealerTypeName || '—'],
-                      ['Category', dealerDetail.dealerCategory?.name || dealerDetail.dealerCategoryName || '—'],
-                      ['Credit Limit', `₹${(dealerDetail.creditLimit || 0).toLocaleString()}`],
-                      ['Outstanding', `₹${(dealerDetail.currentOutstanding || 0).toLocaleString()}`],
-                    ].map(([k, v]) => (
-                      <div key={k} className="flex justify-between py-0.5 border-b border-gray-50">
-                        <span className="text-gray-400">{k}</span>
-                        <span className={`font-medium ${k === 'Outstanding' && (dealerDetail.currentOutstanding || 0) > 0 ? 'text-red-600' : ''}`}>{v}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <div className="space-y-1 text-xs">
+                  {[['Mobile', profile.mobile], ['Alt. Mobile', profile.alternateMobile || '—'],
+                    ['City', profile.city || '—'], ['Address', profile.address || '—'], ['GSTIN', profile.gstin || '—'],
+                    ['Type', (profile.dealerType || '—').replace(/_/g, ' ')], ['Category', (profile.category || '—').replace(/_/g, ' ')],
+                    ['Credit Limit', money(profile.creditLimit)], ['Outstanding', money(profile.currentOutstanding)],
+                    ['Sales Executive', profile.assignedSalesExecutive || '—'],
+                  ].map(([k, v]) => (
+                    <div key={k} className="flex justify-between gap-3 py-0.5 border-b border-gray-50">
+                      <span className="text-gray-400 shrink-0">{k}</span>
+                      <span className={`font-medium text-right ${k === 'Outstanding' && profile.currentOutstanding > 0 ? 'text-red-600' : ''}`}>{v}</span>
+                    </div>
+                  ))}
+                </div>
               </Card>
             </Col>
-
-            {/* Right: Stats */}
-            <Col span={17}>
+            <Col span={16}>
               <Row gutter={[12, 12]}>
-                {[
-                  ['Total Orders', orderStats.total, '#1890ff', ShoppingOutlined],
-                  ['Total Purchases', `₹${(orderStats.totalAmount || 0).toLocaleString()}`, '#722ed1', DollarOutlined],
-                  ['Total Paid', `₹${(orderStats.paid || 0).toLocaleString()}`, '#52c41a', CreditCardOutlined],
-                  ['Balance Due', `₹${(orderStats.balance || 0).toLocaleString()}`, '#f5222d', DollarOutlined],
-                  ['Open Complaints', orderStats.openComplaints, '#fa8c16', WarningOutlined],
-                ].map(([label, val, color, Icon]) => (
+                {stats.map(([label, val, color, Icon]) => (
                   <Col key={label} span={8}>
                     <Card size="small" style={{ borderColor: color + '30' }}>
                       <div className="flex items-center gap-2">
@@ -269,6 +274,9 @@ const Customer360 = () => {
                   </Col>
                 ))}
               </Row>
+              <div className="text-xs text-gray-400 mt-2">
+                Totals exclude draft, cancelled and expired orders. Pending = confirmed, approved, processing, partially dispatched, partially closed or dispatched (not yet delivered).
+              </div>
             </Col>
           </Row>
 
@@ -276,7 +284,7 @@ const Customer360 = () => {
             <Tabs items={tabItems} />
           </div>
         </div>
-      )}
+      ) : null}
 
       {viewOrderId && <SalesOrderView orderId={viewOrderId} onClose={() => setViewOrderId(null)} />}
       <PaymentDetailModal payment={viewPayment} onClose={() => setViewPayment(null)} />

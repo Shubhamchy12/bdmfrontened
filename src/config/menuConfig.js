@@ -55,6 +55,8 @@ import {
   Landmark,
   Store,
   Wrench,
+  CircleUserRound,
+  Star,
 } from 'lucide-react';
 
 /**
@@ -96,7 +98,7 @@ const menuConfig = {
     icon: Package,
     hasSubmenu: true,
     group: 'Setup',
-    modulePermissions: ['product.master', 'price.list', 'dealer.discounts', 'category.setup', 'dealer.type', 'dealer.category', 'region.master', 'route.master', 'company.master', 'branch.master', 'warehouse.master', 'vehicle.master', 'dealer.master', 'customer.master', 'supplier.master', 'stock.view'],
+    modulePermissions: ['product.master', 'price.list', 'dealer.discounts', 'category.setup', 'dealer.type', 'dealer.category', 'region.master', 'route.master', 'company.master', 'branch.master', 'warehouse.master', 'vehicle.master', 'dealer.master', 'customer.master', 'supplier.master', 'dealer.employee.targets.view', 'stock.view'],
     items: [
       {
         id: 'masters-products',
@@ -105,9 +107,9 @@ const menuConfig = {
         hasSubmenu: true,
         items: [
           { id: 'product-master', title: 'Product Master', icon: Package, path: '/masters/products', permission: 'product.master' },
-          { id: 'category-master', title: 'Brand & Category Setup', icon: Archive, path: '/masters/categories', permission: 'category.setup' },
+          { id: 'category-master', title: 'Brand & Category Setup', icon: Archive, path: '/masters/categories', permission: 'category.setup', excludeRoles: ['sales_executive'] },
           { id: 'price-list', title: 'Price List', icon: Tag, path: '/masters/price-list', permission: 'price.list' },
-          { id: 'dealer-product-pricing', title: 'Dealer Product Pricing', icon: DollarSign, path: '/masters/dealer-product-pricing', permission: 'dealer.discounts' },
+          { id: 'dealer-product-pricing', title: 'Dealer Product Pricing', icon: DollarSign, path: '/masters/dealer-product-pricing', permission: 'dealer.discounts', excludeRoles: ['sales_executive'] },
           { id: 'shade-batch-registry', title: 'Shade & Batch Registry', icon: Layers, path: '/masters/shade-batch-registry', permission: 'stock.view' },
         ],
       },
@@ -117,21 +119,21 @@ const menuConfig = {
         icon: Users,
         hasSubmenu: true,
         items: [
-          { id: 'dealer-master', title: 'Dealer Master', icon: Users, path: '/masters/dealers', permission: 'dealer.master' },
+          { id: 'dealer-master', title: 'Dealer Master', icon: Users, path: '/masters/dealers', permission: 'dealer.master', excludeRoles: ['sales_executive'] },
           {
-            // Targets dealers have set for their own app employees. Gated on
-            // dealer.master to match the API, so anyone who can already open a dealer
-            // and see its staff can also see their targets.
+            // Targets dealers have set for their own app employees. Same gate as the
+            // API: the dedicated view permission, or dealer.master for anyone who can
+            // already open a dealer and see its staff.
             id: 'dealer-employee-targets',
-            title: 'Dealer Employee Targets',
+            title: 'Employee Targets',
             icon: Target,
             path: '/masters/dealer-employee-targets',
-            permission: 'dealer.master',
+            permissions: ['dealer.employee.targets.view', 'dealer.master'],
           },
-          { id: 'dealer-type', title: 'Dealer Type', icon: Users, path: '/masters/dealer-type', permission: 'dealer.type' },
-          { id: 'dealer-category', title: 'Dealer Category', icon: Users, path: '/masters/dealer-category', permission: 'dealer.category' },
+          { id: 'dealer-type', title: 'Dealer Type', icon: Users, path: '/masters/dealer-type', permission: 'dealer.type', excludeRoles: ['sales_executive'] },
+          { id: 'dealer-category', title: 'Dealer Category', icon: Users, path: '/masters/dealer-category', permission: 'dealer.category', excludeRoles: ['sales_executive'] },
           { id: 'customer-master', title: 'Customer Master', icon: Users, path: '/masters/customers', permission: 'customer.master' },
-          { id: 'supplier-master', title: 'Supplier Master', icon: Building2, path: '/masters/suppliers', permission: 'supplier.master' },
+          { id: 'supplier-master', title: 'Supplier Master', icon: Building2, path: '/masters/suppliers', permission: 'supplier.master', excludeRoles: ['sales_executive'] },
         ],
       },
       {
@@ -139,6 +141,7 @@ const menuConfig = {
         title: 'Company & Locations',
         icon: Landmark,
         hasSubmenu: true,
+        excludeRoles: ['sales_executive'],
         items: [
           { id: 'company-master', title: 'Company Master', icon: Briefcase, path: '/masters/company-master', permission: 'company.master' },
           { id: 'branch-master', title: 'Branch Master', icon: Building2, path: '/masters/branch-master', permission: 'branch.master' },
@@ -166,12 +169,13 @@ const menuConfig = {
         icon: Target,
         path: '/crm/add-lead',
         permission: 'lead.create',
+        excludeRoles: ['sales_executive'],
         // People with Lead Management add leads there; this is for add-only staff.
         hideWithPermission: 'lead.view',
       },
       { id: 'my-leads', title: 'My Leads', icon: Smartphone, path: '/se-app/leads', permission: 'lead.app' },
       { id: 'lead-management', title: 'Lead Management', icon: Target, path: '/crm/lead-management', permission: 'lead.view' },
-      { id: 'followup-manager', title: 'Follow-Up Manager', icon: Calendar, path: '/crm/followup-manager', permission: 'lead.followup' },
+      { id: 'followup-manager', title: 'Follow-Up Manager', icon: Calendar, path: '/crm/followup-manager', permission: 'lead.followup', excludeRoles: ['sales_executive'] },
       { id: 'customer-360', title: 'Customer 360', icon: Users, path: '/crm/customer-360', permission: 'lead.view' },
     ],
   },
@@ -190,10 +194,10 @@ const menuConfig = {
         hasSubmenu: true,
         items: [
           { id: 'sales-order-dashboard', title: 'Sales Orders', icon: BarChart, path: '/sales-purchase/sales-order-dashboard', permission: 'sales.order.dashboard' },
-          { id: 'website-orders', title: 'Website Orders', icon: Globe, path: '/sales-purchase/website-orders', permission: 'sales.order.dashboard' },
+          { id: 'website-orders', title: 'Website Orders', icon: Globe, path: '/sales-purchase/website-orders', permission: 'sales.order.dashboard', excludeRoles: ['sales_executive'] },
           { id: 'quotation-manager', title: 'Quotations', icon: FileText, path: '/sales-purchase/quotation-manager', permission: 'quotation.management' },
-          { id: 'discount-mapping', title: 'Discount Mapping', icon: Percent, path: '/sales-purchase/discount-mapping', permission: 'dealer.discounts' },
-          { id: 'credit-note', title: 'Credit Note / Sales Return', icon: FileText, path: '/sales-purchase/credit-note', permission: 'credit.note' },
+          { id: 'discount-mapping', title: 'Discount Mapping', icon: Percent, path: '/sales-purchase/discount-mapping', permission: 'dealer.discounts', excludeRoles: ['sales_executive'] },
+          { id: 'credit-note', title: 'Credit Note / Sales Return', icon: FileText, path: '/sales-purchase/credit-note', permission: 'credit.note', excludeRoles: ['sales_executive'] },
         ],
       },
       {
@@ -201,6 +205,7 @@ const menuConfig = {
         title: 'Purchase',
         icon: ClipboardList,
         hasSubmenu: true,
+        excludeRoles: ['sales_executive'],
         items: [
           { id: 'purchase-requisition', title: 'Purchase Requisition', icon: ClipboardList, path: '/sales-purchase/purchase-requisition', permissions: ['po.management', 'po.approve'] },
           { id: 'supplier-quotations', title: 'Supplier Quotations', icon: FileCheck, path: '/sales-purchase/supplier-quotations', permissions: ['po.management', 'po.approve'] },
@@ -214,6 +219,7 @@ const menuConfig = {
         title: 'Billing & Payments',
         icon: Receipt,
         hasSubmenu: true,
+        excludeRoles: ['sales_executive'],
         items: [
           { id: 'dealer-invoice', title: 'Invoices & Billing', icon: Receipt, path: '/sales-purchase/invoices', permission: 'invoice' },
           { id: 'dealer-payments', title: 'Dealer Payments', icon: CreditCard, path: '/sales-purchase/dealer-payments', permission: 'payment' },
@@ -305,9 +311,9 @@ const menuConfig = {
     modulePermissions: ['complaint.management', 'warehouse.verification', 'finance.management'],
     items: [
       { id: 'complaint-dashboard', title: 'Complaint Dashboard', icon: Activity, path: '/complaints/dashboard', permission: 'complaint.management' },
-      { id: 'return-request', title: 'Return Requests', icon: RefreshCw, path: '/complaints/return-request', permission: 'complaint.management' },
-      { id: 'warehouse-complaint-verification', title: 'Warehouse Verification', icon: FileCheck, path: '/complaints/warehouse-queue', permission: 'warehouse.verification' },
-      { id: 'finance-complaint-review', title: 'Finance Review', icon: CheckCircle, path: '/complaints/finance-queue', permission: 'finance.management' },
+      { id: 'return-request', title: 'Return Requests', icon: RefreshCw, path: '/complaints/return-request', permission: 'complaint.management', excludeRoles: ['sales_executive'] },
+      { id: 'warehouse-complaint-verification', title: 'Warehouse Verification', icon: FileCheck, path: '/complaints/warehouse-queue', permission: 'warehouse.verification', excludeRoles: ['sales_executive'] },
+      { id: 'finance-complaint-review', title: 'Finance Review', icon: CheckCircle, path: '/complaints/finance-queue', permission: 'finance.management', excludeRoles: ['sales_executive'] },
     ],
   },
 
@@ -318,7 +324,7 @@ const menuConfig = {
     icon: FileText,
     hasSubmenu: true,
     group: 'Finance',
-    modulePermissions: ['finance.management', 'dealer.ledger', 'supplier.ledger', 'cheque.view', 'reconciliation', 'expense.category', 'wallet.manage'],
+    modulePermissions: ['finance.management', 'receipt.entry', 'cash.handover', 'dealer.ledger', 'supplier.ledger', 'cheque.view', 'reconciliation', 'expense.category', 'wallet.manage'],
     items: [
       {
         id: 'finance-books',
@@ -326,11 +332,15 @@ const menuConfig = {
         icon: BookMarked,
         hasSubmenu: true,
         items: [
-          { id: 'voucher-entry', title: 'Voucher Entry', icon: Receipt, path: '/finance/voucher-entry', permission: 'finance.management' },
-          { id: 'account-master', title: 'Account Master', icon: BookMarked, path: '/finance/account-master', permission: 'finance.management' },
-          { id: 'dealer-ledger', title: 'Dealer Ledger', icon: Users2, path: '/finance/dealer-ledger', permission: 'dealer.ledger' },
-          { id: 'supplier-ledger', title: 'Supplier Ledger', icon: Briefcase, path: '/finance/supplier-ledger', permission: 'supplier.ledger' },
-          { id: 'expense-management', title: 'Expense Management', icon: Receipt, path: '/finance/expense-management', permission: 'finance.management' },
+          // receipt.entry first: ticking this page in the access picker grants only the narrow
+          // receipt flow (sales executives), never full finance.management.
+          { id: 'voucher-entry', title: 'Voucher Entry', icon: Receipt, path: '/finance/voucher-entry', permissions: ['receipt.entry', 'finance.management'] },
+          // Sales executives reach Cash Handover as a tab inside Voucher Entry instead.
+          { id: 'cash-handover', title: 'Cash Handover', icon: Wallet, path: '/finance/cash-handover', permissions: ['cash.handover', 'finance.management'], excludeRoles: ['sales_executive'] },
+          { id: 'account-master', title: 'Account Master', icon: BookMarked, path: '/finance/account-master', permission: 'finance.management', excludeRoles: ['sales_executive'] },
+          { id: 'dealer-ledger', title: 'Dealer Ledger', icon: Users2, path: '/finance/dealer-ledger', permission: 'dealer.ledger', excludeRoles: ['sales_executive'] },
+          { id: 'supplier-ledger', title: 'Supplier Ledger', icon: Briefcase, path: '/finance/supplier-ledger', permission: 'supplier.ledger', excludeRoles: ['sales_executive'] },
+          { id: 'expense-management', title: 'Expense Management', icon: Receipt, path: '/finance/expense-management', permission: 'finance.management', excludeRoles: ['sales_executive'] },
         ],
       },
       {
@@ -338,6 +348,7 @@ const menuConfig = {
         title: 'Banking',
         icon: Building2,
         hasSubmenu: true,
+        excludeRoles: ['sales_executive'],
         items: [
           { id: 'bank-account-master', title: 'Bank Account Master', icon: Building2, path: '/finance/bank-account-master', permission: 'finance.management' },
           { id: 'cash-bank-book', title: 'Cash/Bank Book', icon: Wallet, path: '/finance/cash-bank-book', permission: 'finance.management' },
@@ -350,12 +361,13 @@ const menuConfig = {
         title: 'Expenses & Wallets',
         icon: Wallet,
         hasSubmenu: true,
+        excludeRoles: ['sales_executive'],
         items: [
           { id: 'expense-category', title: 'Expense Category', icon: Wallet, path: '/masters/expense-category', permission: 'expense.category' },
           { id: 'bdm-cash-wallet', title: 'BDM Cash Wallets', icon: Wallet, path: '/masters/wallets', permission: 'wallet.manage' },
         ],
       },
-      { id: 'credit-days-monitor', title: 'Credit Days Monitor', icon: Calendar, path: '/finance/credit-days-monitor', permission: 'finance.management' },
+      { id: 'credit-days-monitor', title: 'Credit Days Monitor', icon: Calendar, path: '/finance/credit-days-monitor', permission: 'finance.management', excludeRoles: ['sales_executive'] },
     ],
   },
   supplierIncentive: {
@@ -374,6 +386,32 @@ const menuConfig = {
   },
 
   // ───────────────────── People ─────────────────────
+  myAccount: {
+    id: 'my-account',
+    title: 'My Account',
+    icon: CircleUserRound,
+    hasSubmenu: true,
+    group: 'People',
+    modulePermissions: ['self.service'],
+    items: [
+      { id: 'my-profile', title: 'My Profile', icon: Users, path: '/me/profile', permission: 'self.service' },
+      { id: 'my-attendance', title: 'My Attendance', icon: Calendar, path: '/me/attendance', permission: 'self.service' },
+      { id: 'my-salary', title: 'My Salary', icon: Wallet, path: '/me/salary', permission: 'self.service' },
+    ],
+  },
+  // Customer reviews recorded by sales executives (earnings). Listed in the Sales group.
+  customerReviews: {
+    id: 'customer-reviews',
+    title: 'Customer Reviews',
+    icon: Star,
+    hasSubmenu: true,
+    group: 'Sales',
+    modulePermissions: ['review.entry', 'review.view.all'],
+    items: [
+      { id: 'take-review', title: 'Take Review', icon: Star, path: '/reviews/take', permission: 'review.entry' },
+      { id: 'all-reviews', title: 'All Reviews', icon: ClipboardList, path: '/reviews/all', permission: 'review.view.all', excludeRoles: ['sales_executive'] },
+    ],
+  },
   hrms: {
     id: 'hrms',
     title: 'HR & Payroll',
@@ -750,16 +788,29 @@ const menuConfig = {
  * operations, handle money, manage people, review reports, then the apps and admin.
  * Each module carries a `group` heading that the sidebar shows above its run.
  */
+// The only top-level modules a Sales Executive gets, in the sidebar and in the
+// custom-permission picker. Every other module is hidden for that role even if a
+// permission would otherwise open it.
+const SALES_EXECUTIVE_MODULES = new Set([
+  'dashboard', 'approvals', 'masters', 'crm', 'sales-purchase', 'complaints', 'finance', 'my-account', 'customer-reviews',
+]);
+
+const withRoleLimits = (section) => (SALES_EXECUTIVE_MODULES.has(section.id)
+  ? section
+  : { ...section, excludeRoles: [...(section.excludeRoles || []), 'sales_executive'] });
+
 export const getRoleMenuSections = () => [
   menuConfig.dashboard,
   menuConfig.approvals,
   menuConfig.masters,
   menuConfig.crm,
   menuConfig.salesPurchase,
+  menuConfig.customerReviews,
   menuConfig.inventory,
   menuConfig.warehouse,
   menuConfig.complaints,
   menuConfig.finance,
+  menuConfig.myAccount,
   menuConfig.supplierIncentive,
   menuConfig.hrms,
   menuConfig.assets,
@@ -771,6 +822,6 @@ export const getRoleMenuSections = () => [
   menuConfig.webManagement,
   menuConfig.userAccess,
   menuConfig.systemSettings,
-];
+].filter(Boolean).map(withRoleLimits);
 
 export default menuConfig;

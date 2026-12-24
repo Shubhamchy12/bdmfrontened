@@ -27,6 +27,8 @@ const crmService = {
   convertLead: (id, data) => api.patch(`/leads/${id}/convert`, data),
 
   // Complaints
+  // Customer 360: exact 10-digit mobile lookup. Optional type/id pick one of several matches.
+  lookupCustomer360: (params) => api.get('/customer-360/lookup', { params, silent: true }), // page renders not-found itself
   getComplaints: (params) => api.get('/complaints', { params }),
   getComplaint: (id) => api.get(`/complaints/${id}`),
   getComplaintStats: () => api.get('/complaints/stats'),

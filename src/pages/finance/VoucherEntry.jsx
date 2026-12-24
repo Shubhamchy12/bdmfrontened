@@ -8,6 +8,9 @@ import {
   CheckCircleOutlined, CloseCircleOutlined, EyeOutlined, BankOutlined, FileTextOutlined
 } from '@ant-design/icons';
 import financeService from '../../services/financeService.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+import SeReceiptEntry from './SeReceiptEntry.jsx';
+import CashHandover from './CashHandover.jsx';
 
 const VOUCHER_TYPE_COLORS = {
   receipt: 'green', payment: 'red', contra: 'blue',
@@ -23,7 +26,34 @@ const VOUCHER_TYPES = [
 const ACCOUNT_TYPES = ['cash', 'bank', 'dealer', 'supplier', 'expense', 'income', 'capital', 'other'];
 const PAYMENT_MODES = ['cash', 'cheque', 'upi', 'neft', 'rtgs', 'transfer'];
 
+// Accountants (finance.management) keep the full voucher screen. A user who only
+// holds receipt.entry (Sales Executive) sees just the customer receipt flow.
 const VoucherEntry = () => {
+  const { hasPermission } = useAuth();
+  const canFinance = hasPermission('finance.management');
+  const canReceipt = hasPermission('receipt.entry');
+
+  if (!canFinance && canReceipt) {
+    // Voucher Entry is the only Finance page a sales executive gets, so the cash
+    // handover (OTP) flow lives here as a second tab.
+    const tabs = [{ key: 'receipt', label: 'Receipt Entry', children: <SeReceiptEntry /> }];
+    if (hasPermission('cash.handover')) {
+      tabs.push({ key: 'handover', label: 'Cash Handover', children: <CashHandover /> });
+    }
+    return (
+      <div>
+        <div className="mb-3">
+          <h1 className="text-2xl font-bold text-gray-800">Voucher Entry</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Record a customer receipt and hand over collected cash</p>
+        </div>
+        <Tabs items={tabs} />
+      </div>
+    );
+  }
+  return <AccountantVoucherEntry showReceiptTab={canReceipt} />;
+};
+
+const AccountantVoucherEntry = ({ showReceiptTab = false }) => {
   const [activeTab, setActiveTab] = useState('vouchers');
   const [vouchers, setVouchers] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -216,6 +246,11 @@ const VoucherEntry = () => {
       label: <span className="flex items-center gap-1"><BankOutlined /> Bank Accounts</span>,
       children: <BankAccountMaster bankAccounts={bankAccounts} onRefresh={() => financeService.getBankAccounts().then(r => { if (r.success) setBankAccounts(r.data); })} />,
     },
+    ...(showReceiptTab ? [{
+      key: 'customer-receipt',
+      label: <span className="flex items-center gap-1"><FileTextOutlined /> Customer Receipt</span>,
+      children: <SeReceiptEntry />,
+    }] : []),
   ];
 
   return (
