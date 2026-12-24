@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Card, Col, DatePicker, Input, InputNumber, Modal, Row, Select, Space, Table, Tag, message } from 'antd';
+import { Alert, Button, Col, DatePicker, Input, InputNumber, Modal, Row, Select, Space, Table, Tag, message } from 'antd';
 import {
   AppstoreAddOutlined, CheckCircleOutlined, DeleteOutlined, PlusOutlined, ReloadOutlined,
   SafetyCertificateOutlined, ShopOutlined, WarningOutlined,
@@ -10,6 +10,21 @@ import salesService from '../../services/salesService.js';
 import { ProductImage } from '../../components/ImageLightbox.jsx';
 import QuotationProductBrowser from '../../components/sales/QuotationProductBrowser.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
+
+// One consistent section card: header row (title + optional actions) and a body.
+const Section = ({ title, extra, flush = false, className = '', children }) => (
+  <section className={`rounded-lg border border-gray-200 bg-white shadow-sm ${className}`}>
+    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">
+      <h3 className="m-0 text-sm font-semibold text-gray-800">{title}</h3>
+      {extra}
+    </header>
+    <div className={flush ? '' : 'p-4'}>{children}</div>
+  </section>
+);
+
+const FieldLabel = ({ htmlFor, children }) => (
+  <label htmlFor={htmlFor} className="mb-1 block text-xs font-medium text-gray-600">{children}</label>
+);
 
 const activeType = (item) => item?.isActive !== false && item?.status !== 'inactive';
 const finiteNumber = (value) => {
@@ -621,8 +636,8 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
             : <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-slate-100"><ShopOutlined className="text-slate-300" /></div>}
           <div className="min-w-0">
             <div className="truncate text-xs font-semibold text-slate-800">{item.productName}</div>
-            <div className="text-[10px] text-slate-400">{item.productCode || 'No code'} · {item.unit}</div>
-            <div className="text-[10px] text-emerald-600">Branch stock at selection: {Number(item.stockAvailable || 0).toLocaleString('en-IN')} {item.stockUnit || item.unit}</div>
+            <div className="text-[11px] text-slate-400">{item.productCode || 'No code'} · {item.unit}</div>
+            <div className="text-[11px] text-emerald-600">Branch stock at selection: {Number(item.stockAvailable || 0).toLocaleString('en-IN')} {item.stockUnit || item.unit}</div>
             {item.outOfStock && (
               <div className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[9px] font-bold text-amber-700 border border-amber-300">
                 ⏳ Pre-order · No stock at quotation
@@ -676,7 +691,7 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
     },
     {
       title: 'Selling rate', width: 150,
-      render: (_, item) => <div><strong className="text-emerald-700">{item.pricingPending ? 'Resolving…' : money(item.effectiveRate)}</strong><div className="max-w-44 truncate text-[10px] text-slate-400">Base {money(item.baseRate)} · {item.source}</div></div>,
+      render: (_, item) => <div><strong className="text-emerald-700">{item.pricingPending ? 'Resolving…' : money(item.effectiveRate)}</strong><div className="max-w-44 truncate text-[11px] text-slate-400">Base {money(item.baseRate)} · {item.source}</div></div>,
     },
     // Hidden where staff may not set their own rate (Lead Management). Discount and minimum-rate checks still apply.
     allowRateOverride && {
@@ -703,17 +718,17 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
               style={{ width: 82 }}
             />
           </Space.Compact>
-          {item.staffDiscountPerUnit > 0 && <div className="mt-0.5 text-[10px] text-emerald-600">−{money(item.staffDiscountPerUnit)} per unit</div>}
+          {item.staffDiscountPerUnit > 0 && <div className="mt-0.5 text-[11px] text-emerald-600">−{money(item.staffDiscountPerUnit)} per unit</div>}
         </div>
       ),
     },
     {
       title: 'Rate control', width: 140,
-      render: (_, item) => <div><div className="text-xs">Minimum {money(item.minimumSellingRate)}</div><div className="mt-1">{item.belowMinimum ? <Tag color="red"><WarningOutlined /> Approval required</Tag> : <Tag color="green"><CheckCircleOutlined /> Valid</Tag>}</div>{item.pricingMessage && <div className="text-[10px] text-slate-500">{item.pricingMessage}</div>}</div>,
+      render: (_, item) => <div><div className="text-xs">Minimum {money(item.minimumSellingRate)}</div><div className="mt-1">{item.belowMinimum ? <Tag color="red"><WarningOutlined /> Approval required</Tag> : <Tag color="green"><CheckCircleOutlined /> Valid</Tag>}</div>{item.pricingMessage && <div className="text-[11px] text-slate-500">{item.pricingMessage}</div>}</div>,
     },
     {
-      title: 'Line total', width: 130,
-      render: (_, item) => <div><strong>{money(item.lineTotal)}</strong>{item.taxAmount > 0 && <div className="text-[10px] text-slate-400">Tax {money(item.taxAmount)}</div>}</div>,
+      title: 'Line total', width: 130, align: 'right',
+      render: (_, item) => <div className="tabular-nums"><strong>{money(item.lineTotal)}</strong>{item.taxAmount > 0 && <div className="text-[11px] text-slate-400">Tax {money(item.taxAmount)}</div>}</div>,
     },
     { title: '', width: 48, fixed: 'right', render: (_, item) => requestMode ? null : <Button type="text" danger icon={<DeleteOutlined />} onClick={() => removeItem(item.key)} /> },
   ].filter(Boolean);
@@ -768,13 +783,13 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
           {leadPrefill && (
             <Alert type="success" showIcon message={`Quotation for lead ${leadPrefill.leadNumber || ''} · ${leadPrefill.name || ''}`} description="Customer details are filled in from the lead. Add the products below." />
           )}
-          <Card size="small" title="Customer & pricing audience">
+          <Section title="1 · Customer details">
             <div className="mb-4">
-              <div className="mb-1.5 text-xs text-gray-500">Customer type</div>
+              <div className="mb-1.5 text-xs font-medium text-gray-600">Customer type</div>
               <div className="flex flex-wrap gap-2">
                 {dealerTypes.map((type) => (
                   <Button key={type._id} disabled={requestMode} type={scope === 'dealer' && dealerType === type._id ? 'primary' : 'default'} onClick={() => changeTarget(type._id)}>
-                    {type.name}<span className="ml-1 text-[10px] opacity-60">{type.pricingTier}</span>
+                    {type.name}<span className="ml-1 text-[11px] opacity-60">{type.pricingTier}</span>
                   </Button>
                 ))}
                 <Button disabled={requestMode} type={scope === 'walk_in' ? 'primary' : 'default'} onClick={() => changeTarget('walk_in')}>Walk-in Retail</Button>
@@ -807,7 +822,7 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
                 {selectedDealer && (
                   <Col xs={24} md={6}>
                     {pincodeField}
-                    <div className="mt-1 text-[10px] text-gray-400">From the dealer master{selectedDealer.city ? ` (${selectedDealer.city})` : ''}. Change it if goods go elsewhere.</div>
+                    <div className="mt-1 text-[11px] text-gray-400">From the dealer master{selectedDealer.city ? ` (${selectedDealer.city})` : ''}. Change it if goods go elsewhere.</div>
                   </Col>
                 )}
               </Row>
@@ -820,9 +835,9 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
                 <Col xs={24} md={3}>{pincodeField}</Col>
               </Row>
             )}
-          </Card>
+          </Section>
 
-          <Card size="small" styles={{ body: { padding: 0 } }} title="Quotation items" extra={(
+          <Section title="2 · Items" flush extra={(
             <Button type="primary" icon={<AppstoreAddOutlined />} disabled={!targetReady || requestMode} onClick={() => setBrowserOpen(true)}>
               {requestMode ? `Approved Products (${items.length})` : `Browse Products ${items.length ? `(${items.length})` : ''}`}
             </Button>
@@ -849,9 +864,9 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
             <Table
               rowKey="key" columns={columns} dataSource={items} pagination={false} loading={pricing}
               size="small" scroll={{ x: 1230 }} sticky
-              locale={{ emptyText: targetReady ? 'No items added. Use Browse Products to select from live branch inventory.' : 'Complete the customer section first.' }}
+              locale={{ emptyText: <div className="py-6 text-sm text-gray-500">{targetReady ? 'No items added. Use Browse Products to select from live branch inventory.' : 'Complete the customer section first.'}</div> }}
             />
-          </Card>
+          </Section>
 
           <Alert
             type="warning"
@@ -861,8 +876,9 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
 
           <Row gutter={[16, 16]}>
             <Col xs={24} xl={17}>
-              <Card size="small" title="Quotation details" className="h-full">
-                <Row gutter={[12, 12]}>
+              <Section title="3 · Pricing, charges & terms" className="h-full">
+                <Row gutter={[16, 16]}>
+                  <Col xs={24}><div className="text-xs font-semibold uppercase tracking-wide text-gray-500">Validity</div></Col>
                   <Col xs={24} sm={12}>
                     <label htmlFor="quotation-date" className="mb-1 block text-xs text-gray-500">Quotation date</label>
                     <DatePicker
@@ -894,16 +910,17 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
                       onChange={(value) => value && setForm((current) => ({ ...current, validUntil: value.format('YYYY-MM-DD') }))}
                       className="w-full"
                     />
-                    <div className="mt-1 text-[10px] text-gray-400">Valid through the end of the selected business date.</div>
+                    <div className="mt-1 text-[11px] text-gray-400">Valid through the end of the selected business date.</div>
                   </Col>
+                  <Col xs={24}><div className="border-t border-gray-100 pt-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Additional charges</div></Col>
                   <Col xs={12} md={6}>
                     <label htmlFor="quotation-freight" className="mb-1 block text-xs text-gray-500">Freight charges</label>
                     <InputNumber id="quotation-freight" min={0} prefix="₹" value={form.freightCharges} onChange={(value) => { setFreightManual(true); setForm((current) => ({ ...current, freightCharges: value || 0 })); }} className="w-full" />
-                    <div className="mt-1 text-[10px] leading-4" aria-live="polite">
+                    <div className="mt-1 text-[11px] leading-4" aria-live="polite">
                       {freightAuto.status === 'loading' && <span className="text-gray-400">Calculating freight…</span>}
                       {freightAuto.status === 'found' && !freightManual && <span className="text-emerald-600">Auto: {money(freightAuto.amount)} for {freightPlace}</span>}
                       {freightAuto.status === 'found' && freightManual && Number(form.freightCharges || 0) !== Number(freightAuto.amount) && (
-                        <Button type="link" size="small" className="!h-auto !p-0 !text-[10px]" onClick={applyAutoFreight}>Use {money(freightAuto.amount)} for {freightPlace}</Button>
+                        <Button type="link" size="small" className="!h-auto !p-0 !text-[11px]" onClick={applyAutoFreight}>Use {money(freightAuto.amount)} for {freightPlace}</Button>
                       )}
                       {freightAuto.status === 'found' && freightManual && Number(form.freightCharges || 0) === Number(freightAuto.amount) && <span className="text-emerald-600">Matches the rate for {freightPlace}</span>}
                       {(freightAuto.status === 'none' || freightAuto.status === 'error') && <span className="text-gray-400">{freightAuto.message}</span>}
@@ -921,6 +938,7 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
                     <label htmlFor="quotation-other-charges" className="mb-1 block text-xs text-gray-500">Other charges</label>
                     <InputNumber id="quotation-other-charges" min={0} prefix="₹" value={form.otherCharges} onChange={(value) => setForm((current) => ({ ...current, otherCharges: value || 0 }))} className="w-full" />
                   </Col>
+                  <Col xs={24}><div className="border-t border-gray-100 pt-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Notes &amp; terms</div></Col>
                   <Col xs={24} md={12}>
                     <label htmlFor="quotation-remarks" className="mb-1 block text-xs text-gray-500">Remarks</label>
                     <Input.TextArea id="quotation-remarks" rows={3} value={form.remarks} onChange={(event) => setForm((current) => ({ ...current, remarks: event.target.value }))} placeholder="Internal or customer remarks" />
@@ -930,12 +948,12 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
                     <Input.TextArea id="quotation-terms" rows={3} value={form.termsAndConditions} onChange={(event) => setForm((current) => ({ ...current, termsAndConditions: event.target.value }))} placeholder="Terms and conditions" />
                   </Col>
                 </Row>
-              </Card>
+              </Section>
             </Col>
             <Col xs={24} xl={7}>
-              <Card size="small" title="Quotation summary" className="h-full">
-                <div className="mb-3">
-                  <label htmlFor="quotation-overall-discount" className="mb-1 block text-xs text-gray-500">Overall discount (on every product)</label>
+              <Section title="4 · Summary" className="xl:sticky xl:top-0">
+                <div className="mb-4">
+                  <label htmlFor="quotation-overall-discount" className="mb-1 block text-xs font-medium text-gray-600">Overall discount (on every product)</label>
                   <InputNumber
                     id="quotation-overall-discount"
                     min={0}
@@ -946,26 +964,26 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
                     onChange={(value) => setForm((current) => ({ ...current, discountPercent: value || 0 }))}
                     className="w-full"
                   />
-                  <div className="mt-1 text-[10px] text-gray-400">Applied after product discounts, before GST. A price below the minimum needs approval.</div>
+                  <div className="mt-1 text-[11px] text-gray-400">Applied after product discounts, before GST. A price below the minimum needs approval.</div>
                   {discountLimit !== null && (
                     <div className="mt-1 text-[11px] font-medium text-orange-600">
                       Your maximum discount is {discountLimit}% per product (line discount + overall discount + manual rate together).
                     </div>
                   )}
                 </div>
-                <div className="rounded-lg border border-orange-100 bg-orange-50 p-4">
-                  <div className="space-y-3 text-sm">
+                <div className="border-t border-gray-100 pt-3">
+                  <div className="space-y-2 text-sm tabular-nums">
                     <div className="flex justify-between text-gray-600"><span>Subtotal</span><span className="font-medium text-gray-800">{money(summary.subtotal ?? summary.taxableAmount)}</span></div>
                     <div className="flex justify-between text-gray-600"><span>Discount</span><span className="font-medium text-gray-800">{money(summary.discountAmount ?? summary.totalDiscount)}</span></div>
                     <div className="flex justify-between text-gray-600"><span>Tax</span><span className="font-medium text-gray-800">{money(summary.taxAmount ?? summary.totalTax)}</span></div>
                     {[['Freight', form.freightCharges], ['Loading', form.loadingCharges], ['Installation', form.installationCharges], ['Other charges', form.otherCharges]]
                       .filter(([, amount]) => finiteNumber(amount) > 0)
                       .map(([label, amount]) => <div key={label} className="flex justify-between text-gray-600"><span>{label}</span><span className="font-medium text-gray-800">{money(amount)}</span></div>)}
-                    <div className="flex justify-between border-t border-orange-200 pt-3 text-base"><span className="font-semibold text-gray-800">Grand total</span><strong className="text-[#FF5F03]">{money(total)}</strong></div>
+                    <div className="mt-3 flex items-center justify-between rounded-md bg-orange-50 px-3 py-2.5 text-base"><span className="font-semibold text-gray-800">Grand total</span><strong className="text-lg text-[#FF5F03]">{money(total)}</strong></div>
                   </div>
                 </div>
-                <div className="mt-3 text-[11px] leading-5 text-gray-500">The final amount is recalculated from the server immediately before creation.</div>
-              </Card>
+                <div className="mt-4 text-xs leading-5 text-gray-500">The final amount is recalculated from the server immediately before creation.</div>
+              </Section>
             </Col>
           </Row>
         </div>

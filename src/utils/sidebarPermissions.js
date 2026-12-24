@@ -28,7 +28,7 @@ export const buildSidebarPermissionSections = (known, role) => {
   const flatten = (items, depth, trail) => items.flatMap((item) => {
     if (!visibleForRole(item)) return [];
     if (item.hasSubmenu && item.items?.length) {
-      return flatten(item.items, depth + 1, [...trail, item.title]);
+      return flatten(item.items, depth + 1, [...trail, (role && item.roleTitles?.[role]) || item.title]);
     }
     const permissions = pagePermissions(item, known);
     if (!permissions.length) return [];

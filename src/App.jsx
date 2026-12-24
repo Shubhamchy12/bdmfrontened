@@ -3,6 +3,7 @@ import { useAuth } from './context/AuthContext.jsx';
 import { Spin, Result } from 'antd';
 import ProtectedRoute from './components/layout/ProtectedRoute.jsx';
 import AppLayout from './components/layout/AppLayout.jsx';
+import { getRoleMenuSections } from './config/menuConfig.js';
 
 // Pages
 import Login from './pages/auth/Login.jsx';
@@ -238,6 +239,21 @@ const OrderViewPage = () => {
   );
 };
 
+// First sidebar page (depth-first, sidebar order) the user holds a permission for.
+const firstPermittedPath = (items, hasPermission) => {
+  for (const item of items || []) {
+    if (!item) continue;
+    if (item.hasSubmenu && item.items?.length) {
+      const nested = firstPermittedPath(item.items, hasPermission);
+      if (nested) return nested;
+    } else if (item.path) {
+      const ids = item.permission ? [item.permission] : (item.permissions || []);
+      if (!ids.length || ids.some((id) => hasPermission(id))) return item.path;
+    }
+  }
+  return null;
+};
+
 // Staff without the dashboard (for example a receptionist who may only add leads) land on the
 // page they can use instead of the 'Unauthorized' screen.
 const DashboardEntry = () => {
@@ -245,7 +261,12 @@ const DashboardEntry = () => {
   // Sales executives on the web use the normal dashboard and the web modules they were
   // given. The Market Executive field screens are for the mobile app, so there is no
   // automatic redirect to /field here.
-  if (!hasPermission('dashboard.view') && hasPermission('lead.create')) return <Navigate to="/crm/add-lead" replace />;
+  if (!hasPermission('dashboard.view')) {
+    if (hasPermission('lead.create')) return <Navigate to="/crm/add-lead" replace />;
+    // No dashboard: open the first page this user can use instead of an Access denied screen.
+    const firstPage = firstPermittedPath(getRoleMenuSections(), hasPermission);
+    if (firstPage && firstPage !== '/dashboard' && firstPage !== '/') return <Navigate to={firstPage} replace />;
+  }
   return <ProtectedRoute requiredPermission="dashboard.view"><OwnerDashboard /></ProtectedRoute>;
 };
 
@@ -342,7 +363,7 @@ const App = () => {
         <Route
           path="/masters/products"
           element={
-            <ProtectedRoute requiredAnyPermissions={['product.master', 'products.create', 'products.update', 'products.delete']}>
+            <ProtectedRoute requiredAnyPermissions={['product.master', 'products.view', 'products.create', 'products.update', 'products.delete']}>
               <ProductManagementPage />
             </ProtectedRoute>
           }

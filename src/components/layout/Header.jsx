@@ -167,11 +167,6 @@ const Header = ({ onMenuToggle }) => {
                 ]}
               />
             </div>
-            {isMultiBranch && activeBranch && (
-              <span className="pl-6 text-[10px] leading-tight text-gray-500 truncate" title="New entries are saved to this branch">
-                Viewing {isAllBranches ? 'all branches' : ` branches`} · new entries save to <b>{activeBranch.name}</b>
-              </span>
-            )}
           </div>
         ) : (
           <span className="text-xs text-amber-700">Create or assign a business branch</span>

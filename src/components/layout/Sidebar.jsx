@@ -73,10 +73,12 @@ const Sidebar = ({ onClose }) => {
 
     return items
       .map((item) => {
-        if (item.hasSubmenu && item.items) {
-          return { ...item, items: filterMenuItems(item.items) };
+        // Some groups use a shorter name for a given role (e.g. "Customer" for sales executives).
+        const titled = item.roleTitles?.[user.role] ? { ...item, title: item.roleTitles[user.role] } : item;
+        if (titled.hasSubmenu && titled.items) {
+          return { ...titled, items: filterMenuItems(titled.items) };
         }
-        return item;
+        return titled;
       })
       .filter((item) => {
         if (item.roles?.length && !item.roles.includes(user.role)) return false;
@@ -149,7 +151,7 @@ const Sidebar = ({ onClose }) => {
       <div>
         <div
           className={`
-            flex items-center justify-between pl-3 pr-4 py-1 ml-2 mr-4 rounded-lg cursor-pointer transition-all duration-200
+            flex items-center justify-between gap-2 pl-3 pr-3 py-1 ml-2 mr-4 rounded-lg cursor-pointer transition-all duration-200
             ${
               isActive
                 ? 'bg-[#FF5F03]/10 text-[#FF5F03] border-r-2 border-[#FF5F03]'
@@ -165,17 +167,17 @@ const Sidebar = ({ onClose }) => {
             }
           }}
         >
-          <div className="flex items-center space-x-2.5">
+          <div className="flex min-w-0 items-center gap-2">
             {Icon && (
               <Icon
                 size={16}
-                className={isActive ? 'text-[#FF5F03]' : 'text-gray-500'}
+                className={`shrink-0 ${isActive ? 'text-[#FF5F03]' : 'text-gray-500'}`}
               />
             )}
-            <span className="text-[13px] font-medium leading-5">{item.title}</span>
+            <span className="truncate text-[13px] font-medium leading-5">{item.title}</span>
           </div>
           {item.hasSubmenu && (
-            <div className="transition-transform duration-200">
+            <div className="shrink-0 transition-transform duration-200">
               {isExpanded ? (
                 <ChevronDown size={16} className="text-gray-400" />
               ) : (

@@ -237,6 +237,14 @@ const SplitPlanTables = ({ plan }) => {
   );
 };
 
+// Compact, consistent stat tile used by the summary strip.
+const StatTile = ({ label, value, color }) => (
+  <div className="rounded-lg border border-gray-200 bg-white px-3 py-2.5 shadow-sm">
+    <div className="truncate text-xs text-gray-500">{label}</div>
+    <div className="mt-0.5 truncate text-lg font-semibold leading-tight" style={{ color: color || '#1f2937' }}>{value}</div>
+  </div>
+);
+
 const QuotationManager = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -628,13 +636,13 @@ const QuotationManager = () => {
       render: (_, r) => (
         <div>
           <div className="text-sm font-medium truncate max-w-[170px]">{r.dealerName || r.customerName || '—'}</div>
-          <div className="text-xs text-gray-400">{r.dealerCode || r.customerPhone || ''}</div>
+          <div className="text-xs text-gray-500">{r.dealerCode || r.customerPhone || ''}</div>
         </div>
       )},
-    { title: 'Items', key: 'items', width: 55,
+    { title: 'Items', key: 'items', width: 60, align: 'center',
       render: (_, r) => <span className="text-xs">{r.items?.length || 0}</span> },
-    { title: 'Total', dataIndex: 'grandTotal', width: 110,
-      render: v => <span className="font-semibold">{formatMoney(v)}</span> },
+    { title: 'Total', dataIndex: 'grandTotal', width: 120, align: 'right',
+      render: v => <span className="text-sm font-semibold tabular-nums text-gray-900">{formatMoney(v)}</span> },
     { title: 'Status', dataIndex: 'status', width: 110,
       render: (s, r) => {
         const effectiveStatus = r.effectiveStatus || s;
@@ -667,7 +675,7 @@ const QuotationManager = () => {
         );
       },
     },
-    { title: 'Actions', width: 180,
+    { title: 'Actions', width: 180, fixed: 'right',
       render: (_, r) => {
         const readiness = r.stockReadiness;
         const expired = quotationIsExpired(r);
@@ -783,13 +791,13 @@ const QuotationManager = () => {
     <div>
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-800">Quotation Manager</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Create quotations for configured Dealer Types or walk-in customers, then convert to Sales Orders</p>
+          <h1 className="text-xl font-semibold text-gray-900">Quotation Manager</h1>
+          <p className="mt-0.5 text-sm text-gray-500">Create quotations for dealers or walk-in customers, then convert them to Sales Orders.</p>
         </div>
         <Space wrap>
           <Button icon={<ReloadOutlined />} onClick={() => { fetchQuotations(); loadStats(); }}>Refresh</Button>
           <ModuleRecycleBin module="quotation" title="Deleted Quotations" onRestore={fetchQuotations} />
-          <Button type="primary" icon={<PlusOutlined />} size="large" onClick={() => {
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => {
             if (requestedDealerOrderRequest) navigate('/sales-purchase/quotation-manager', { replace: true });
             setShowCreate(true);
           }}>
@@ -799,43 +807,45 @@ const QuotationManager = () => {
       </div>
 
       {/* Stats */}
-      <Row gutter={12} className="mb-4">
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Total" value={stats.total || 0} prefix={<FileTextOutlined />} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Draft" value={stats.draft || 0} valueStyle={{ color: '#666' }} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Pending Approval" value={stats.pendingApproval || 0} valueStyle={{ color: '#d97706' }} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Approved" value={stats.approved || 0} valueStyle={{ color: '#0891b2' }} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Sent" value={stats.sent || 0} valueStyle={{ color: '#1890ff' }} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Accepted" value={stats.accepted || 0} valueStyle={{ color: '#52c41a' }} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Converted" value={stats.converted || 0} valueStyle={{ color: '#722ed1' }} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Expired" value={stats.expired || 0} valueStyle={{ color: '#fa8c16' }} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Cancelled" value={stats.cancelled || 0} valueStyle={{ color: '#f5222d' }} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Total Value" value={formatMoney(Math.round(finiteNumber(stats.totalValue)))} /></Card></Col>
-      </Row>
-      <Row gutter={[12, 12]} className="mb-4">
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Live Available" value={stats.stockReadiness?.available || 0} valueStyle={{ color: '#15803d' }} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Live Partial Stock" value={stats.stockReadiness?.partial || 0} valueStyle={{ color: '#d97706' }} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Live Out of Stock" value={stats.stockReadiness?.outOfStock || 0} valueStyle={{ color: '#dc2626' }} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Fully Converted Qty" value={stats.stockReadiness?.fullyConverted || 0} valueStyle={{ color: '#7e22ce' }} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="FIFO Queued" value={stats.stockReadiness?.queued?.total || 0} valueStyle={{ color: '#2563eb' }} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Physical-only" value={stats.stockReadiness?.physicalOnly?.total || 0} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Conversion None / Partial" value={`${stats.conversionState?.none || 0} / ${stats.conversionState?.partial || 0}`} /></Card></Col>
-        <Col xs={12} sm={8} lg={3}><Card size="small"><Statistic title="Conversion Full" value={stats.conversionState?.full || 0} valueStyle={{ color: '#7e22ce' }} /></Card></Col>
-      </Row>
+      <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Pipeline</div>
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-10">
+        <StatTile label="Total" value={stats.total || 0} />
+        <StatTile label="Draft" value={stats.draft || 0} color="#666" />
+        <StatTile label="Pending Approval" value={stats.pendingApproval || 0} color="#d97706" />
+        <StatTile label="Approved" value={stats.approved || 0} color="#0891b2" />
+        <StatTile label="Sent" value={stats.sent || 0} color="#1890ff" />
+        <StatTile label="Accepted" value={stats.accepted || 0} color="#52c41a" />
+        <StatTile label="Converted" value={stats.converted || 0} color="#722ed1" />
+        <StatTile label="Expired" value={stats.expired || 0} color="#fa8c16" />
+        <StatTile label="Cancelled" value={stats.cancelled || 0} color="#f5222d" />
+        <StatTile label="Total Value" value={formatMoney(Math.round(finiteNumber(stats.totalValue)))} />
+      </div>
+      <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Stock &amp; conversion</div>
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
+        <StatTile label="Live Available" value={stats.stockReadiness?.available || 0} color="#15803d" />
+        <StatTile label="Live Partial Stock" value={stats.stockReadiness?.partial || 0} color="#d97706" />
+        <StatTile label="Live Out of Stock" value={stats.stockReadiness?.outOfStock || 0} color="#dc2626" />
+        <StatTile label="Fully Converted Qty" value={stats.stockReadiness?.fullyConverted || 0} color="#7e22ce" />
+        <StatTile label="FIFO Queued" value={stats.stockReadiness?.queued?.total || 0} color="#2563eb" />
+        <StatTile label="Physical-only" value={stats.stockReadiness?.physicalOnly?.total || 0} />
+        <StatTile label="Conversion None / Partial" value={`${stats.conversionState?.none || 0} / ${stats.conversionState?.partial || 0}`} />
+        <StatTile label="Conversion Full" value={stats.conversionState?.full || 0} color="#7e22ce" />
+      </div>
 
       {/* Server-backed filters */}
-      <div className="mb-4 rounded-lg border border-gray-200 bg-white p-4">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+      <div className="mb-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <Input
             placeholder="Search quotation #, dealer, customer…"
             prefix={<SearchOutlined className="text-gray-400" />}
             value={filters.search}
             onChange={event => updateFilter('search', event.target.value)}
-            className="w-full lg:w-80"
+            className="w-full sm:w-72"
             allowClear
           />
-          <Select placeholder="Status" options={STATUS_OPTIONS} value={filters.status} onChange={value => updateFilter('status', value)} allowClear className="w-full lg:w-44" />
-          <Select placeholder="Customer type" options={CUSTOMER_TYPE_OPTIONS} value={filters.customerType} onChange={value => updateFilter('customerType', value)} allowClear className="w-full lg:w-44" />
-          <Select placeholder="Validity" options={VALIDITY_OPTIONS} value={filters.validityStatus} onChange={value => updateFilter('validityStatus', value)} allowClear className="w-full lg:w-44" />
+          <Select placeholder="Status" options={STATUS_OPTIONS} value={filters.status} onChange={value => updateFilter('status', value)} allowClear className="w-full sm:w-40" />
+          <Select placeholder="Customer type" options={CUSTOMER_TYPE_OPTIONS} value={filters.customerType} onChange={value => updateFilter('customerType', value)} allowClear className="w-full sm:w-40" />
+          <Select placeholder="Validity" options={VALIDITY_OPTIONS} value={filters.validityStatus} onChange={value => updateFilter('validityStatus', value)} allowClear className="w-full sm:w-40" />
           <Button onClick={clearFilters}>Clear Filters</Button>
         </div>
         <Collapse
@@ -902,9 +912,10 @@ const QuotationManager = () => {
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-lg border border-gray-200">
+      <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
         <Table columns={columns} dataSource={quotations} rowKey="_id" loading={loading}
-          size="middle" scroll={{ x: 950 }}
+          size="middle" scroll={{ x: 1100 }} sticky
+          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No quotations match these filters" /> }}
           pagination={{ ...pagination, showSizeChanger: true,
             showTotal: (t, r) => `${r[0]}-${r[1]} of ${t}` }}
           onChange={pag => setPagination(p => ({ ...p, current: pag.current, pageSize: pag.pageSize }))} />
@@ -1877,7 +1888,7 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
       title={
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 pb-3.5 pr-8">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600 font-bold border border-blue-100 shadow-2xs">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-orange-50 text-[#FF5F03] font-bold border border-orange-100">
               <FileTextOutlined className="text-lg" />
             </div>
             <div>
@@ -2040,12 +2051,12 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
       {/* Explicit Inner Scroll Container */}
       <div className="max-h-[calc(82vh-100px)] overflow-y-auto overflow-x-hidden pr-1 space-y-4 text-sm">
         {/* Top Hero Banner */}
-        <div className="rounded-xl border border-slate-200 bg-gradient-to-r from-slate-50 via-white to-blue-50/40 p-4 shadow-2xs">
+        <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-6">
               <div>
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Grand Total</div>
-                <div className="text-2xl font-black text-blue-600">{formatMoney(q.grandTotal)}</div>
+                <div className="text-2xl font-bold tabular-nums text-[#FF5F03]">{formatMoney(q.grandTotal)}</div>
               </div>
               <div className="hidden h-10 w-px bg-slate-200 sm:block"></div>
               <div>
@@ -2151,13 +2162,13 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
 
         {/* Context Info Cards */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card size="small" className="shadow-2xs border-slate-200" title={<div className="flex items-center gap-2 font-semibold text-slate-700"><ShopOutlined className="text-blue-500" /><span>Branch</span></div>}>
+          <Card size="small" className="shadow-sm border-gray-200" title={<div className="flex items-center gap-2 font-semibold text-slate-700"><ShopOutlined className="text-blue-500" /><span>Branch</span></div>}>
             <div className="font-semibold text-slate-800">{q.branch?.name || '—'} {q.branch?.branchCode ? `(${q.branch.branchCode})` : ''}</div>
             <div className="mt-1 text-xs text-slate-500 line-clamp-2">{[q.branch?.address, q.branch?.city, q.branch?.state].filter(Boolean).join(', ') || 'No branch address'}</div>
             <div className="mt-1.5 text-xs text-slate-500">{[q.branch?.phone, q.branch?.email].filter(Boolean).join(' · ') || '—'}</div>
             {q.branch?.gstin && <div className="mt-1 text-xs text-slate-400 font-mono">GSTIN: {q.branch.gstin}</div>}
           </Card>
-          <Card size="small" className="shadow-2xs border-slate-200" title={<div className="flex items-center gap-2 font-semibold text-slate-700"><AuditOutlined className="text-blue-500" /><span>Audience / Customer</span></div>}>
+          <Card size="small" className="shadow-sm border-gray-200" title={<div className="flex items-center gap-2 font-semibold text-slate-700"><AuditOutlined className="text-blue-500" /><span>Audience / Customer</span></div>}>
             <div className="font-semibold text-slate-800 truncate">{q.dealerName || q.dealer?.businessName || q.customerName || '—'}</div>
             <div className="mt-1 text-xs text-slate-500">{q.dealerCode || q.dealer?.dealerCode || q.customerPhone || '—'} · <span className="font-medium text-slate-700">{q.dealerType?.name || q.dealerTypeSnapshot?.name || q.customerType || 'Walk-in'}</span></div>
             <div className="mt-1 text-xs text-slate-500">Tier: {q.dealerType?.pricingTier || q.dealerTypeSnapshot?.pricingTier || 'Retail'}</div>
@@ -2165,7 +2176,7 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
             <div className="mt-1 text-xs text-slate-500 truncate">{q.dealer?.address || q.customerAddress || 'No address'}</div>
             {q.dealer?.gstin && <div className="mt-1 text-xs text-slate-400 font-mono">GSTIN: {q.dealer.gstin}</div>}
           </Card>
-          <Card size="small" className="shadow-2xs border-slate-200" title={<div className="flex items-center gap-2 font-semibold text-slate-700"><CalendarOutlined className="text-blue-500" /><span>Dates & Validity</span></div>}>
+          <Card size="small" className="shadow-sm border-gray-200" title={<div className="flex items-center gap-2 font-semibold text-slate-700"><CalendarOutlined className="text-blue-500" /><span>Dates & Validity</span></div>}>
             <div className="space-y-1.5 text-xs">
               <div className="flex justify-between"><span className="text-slate-500">Quotation date</span><strong>{formatCalendarDate(q.quotationDate)}</strong></div>
               <div className="flex justify-between"><span className="text-slate-500">Valid through</span><strong className={isExpired ? 'text-red-600' : ''}>{formatCalendarDate(q.validUntil)}</strong></div>
@@ -2174,7 +2185,7 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
               <div className="flex justify-between"><span className="text-slate-500">Conversion</span><span><Tag color={q.conversionState === 'partial' ? 'purple' : q.conversionState === 'full' ? 'green' : 'default'} className="m-0 text-[10px]">{q.conversionState || 'none'}</Tag></span></div>
             </div>
           </Card>
-          <Card size="small" className="shadow-2xs border-slate-200" title={<div className="flex items-center gap-2 font-semibold text-slate-700"><SafetyCertificateOutlined className="text-blue-500" /><span>Approval</span></div>}>
+          <Card size="small" className="shadow-sm border-gray-200" title={<div className="flex items-center gap-2 font-semibold text-slate-700"><SafetyCertificateOutlined className="text-blue-500" /><span>Approval</span></div>}>
             <div className="space-y-1.5 text-xs">
               <div className="flex justify-between"><span className="text-slate-500">Required</span><strong>{q.approvalRequired ? 'Yes' : 'No'}</strong></div>
               <div className="flex justify-between"><span className="text-slate-500">Status</span><Tag color={q.approvalStatus === 'approved' ? 'green' : q.approvalStatus === 'rejected' ? 'red' : 'gold'} className="m-0 text-[10px]">{q.approvalStatus || 'not_required'}</Tag></div>
@@ -2185,10 +2196,10 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
         </div>
 
         {/* Complete item, UOM, allocation, tax and pricing details */}
-        <Card size="small" className="shadow-2xs border-slate-200" title={<div className="flex items-center justify-between font-semibold text-slate-700"><span>Quotation Items ({q.items?.length || 0})</span></div>} styles={{ body: { padding: 0 } }}>
+        <Card size="small" className="shadow-sm border-gray-200" title={<div className="flex items-center justify-between font-semibold text-slate-700"><span>Quotation Items ({q.items?.length || 0})</span></div>} styles={{ body: { padding: 0 } }}>
           <div className="overflow-x-auto rounded-b-lg">
             <table className="min-w-[1200px] w-full text-xs text-left border-collapse">
-              <thead className="bg-slate-100/90 text-slate-700 font-semibold border-b border-slate-200">
+              <thead className="sticky top-0 z-10 bg-gray-50 text-gray-700 font-semibold border-b border-gray-200">
                 <tr>
                   {['#', 'Product', 'UOM / Quantity', 'Warehouse / Shade / Batch', 'Quoted / Converted / Remaining', 'Live Allocation', 'Rate / Pricing Source', 'Discounts', 'Tax Detail', 'Line Total'].map(header => (
                     <th key={header} className="px-3.5 py-2.5 font-semibold text-slate-700">{header}</th>
@@ -2287,16 +2298,16 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
           {/* Remarks & Terms (7 Cols) */}
           <div className="lg:col-span-7 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Card size="small" className="shadow-2xs border-slate-200" title={<span className="font-semibold text-slate-700">Remarks</span>}>
+              <Card size="small" className="shadow-sm border-gray-200" title={<span className="font-semibold text-slate-700">Remarks</span>}>
                 {q.remarks ? <div className="whitespace-pre-wrap text-xs text-slate-600 leading-relaxed">{q.remarks}</div> : <span className="text-xs text-slate-400">No remarks</span>}
               </Card>
-              <Card size="small" className="shadow-2xs border-slate-200" title={<span className="font-semibold text-slate-700">Terms & Conditions</span>}>
+              <Card size="small" className="shadow-sm border-gray-200" title={<span className="font-semibold text-slate-700">Terms & Conditions</span>}>
                 {q.termsAndConditions ? <div className="whitespace-pre-wrap text-xs text-slate-600 leading-relaxed">{q.termsAndConditions}</div> : <span className="text-xs text-slate-400">No terms recorded</span>}
               </Card>
             </div>
 
             {/* Ownership & Audit */}
-            <Card size="small" className="shadow-2xs border-slate-200" title={<span className="font-semibold text-slate-700"><AuditOutlined className="mr-2" />Ownership & Audit</span>}>
+            <Card size="small" className="shadow-sm border-gray-200" title={<span className="font-semibold text-slate-700"><AuditOutlined className="mr-2" />Ownership & Audit</span>}>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
                 <div className="flex justify-between"><span className="text-slate-500">Created by</span><strong>{q.createdBy?.name || q.createdBy?.email || '—'}</strong></div>
                 <div className="flex justify-between"><span className="text-slate-500">Created</span><strong>{formatDate(q.createdAt, true)}</strong></div>
@@ -2309,7 +2320,7 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
 
           {/* Financial Summary Card (5 Cols) */}
           <div className="lg:col-span-5">
-            <Card size="small" className="shadow-2xs border-slate-200 bg-slate-50/50" title={<span className="font-semibold text-slate-700">Financial Summary</span>}>
+            <Card size="small" className="shadow-sm border-gray-200 lg:sticky lg:top-0" title={<span className="font-semibold text-slate-700">Financial Summary</span>}>
               <div className="space-y-2 text-xs">
                 <div className="flex justify-between text-slate-600"><span>Subtotal</span><span className="font-medium text-slate-800">{formatMoney(q.subtotal)}</span></div>
                 <div className="flex justify-between text-slate-600"><span>Line discount</span><span className="font-medium text-emerald-600">-{formatMoney(q.totalDiscount)}</span></div>
@@ -2320,9 +2331,9 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
                 {quotationCharges(q).map(([label, amount]) => <div key={label} className="flex justify-between text-slate-600"><span>{label}</span><span>{formatMoney(amount)}</span></div>)}
                 {finiteNumber(q.roundOff) !== 0 && <div className="flex justify-between text-slate-600"><span>Round-off</span><span>{formatMoney(q.roundOff)}</span></div>}
                 <Divider className="my-1.5 border-slate-200" />
-                <div className="flex justify-between rounded-lg bg-blue-50 border border-blue-100 p-3 text-sm font-bold text-blue-800">
+                <div className="flex justify-between rounded-md bg-orange-50 px-3 py-2.5 text-sm font-semibold text-gray-800">
                   <span>Grand Total</span>
-                  <span className="text-base text-blue-700">{formatMoney(q.grandTotal)}</span>
+                  <span className="text-lg tabular-nums text-[#FF5F03]">{formatMoney(q.grandTotal)}</span>
                 </div>
               </div>
             </Card>
@@ -2331,7 +2342,7 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
 
         {/* Conversion & Validity Histories */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 pb-2">
-          <Card size="small" className="shadow-2xs border-slate-200" title={<span className="font-semibold text-slate-700"><HistoryOutlined className="mr-2" />Conversion History ({(q.conversionHistory || []).length})</span>}>
+          <Card size="small" className="shadow-sm border-gray-200" title={<span className="font-semibold text-slate-700"><HistoryOutlined className="mr-2" />Conversion History ({(q.conversionHistory || []).length})</span>}>
             {(q.conversionHistory || []).length ? <div className="space-y-2">
               {(q.conversionHistory || []).map(entry => (
                 <div key={entry._id} className="rounded-lg border border-purple-100 bg-purple-50/60 p-3 text-xs">
@@ -2373,7 +2384,7 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
             </div> : <div className="text-xs text-slate-400 py-2">No conversion history</div>}
           </Card>
 
-          <Card size="small" className="shadow-2xs border-slate-200" title={<span className="font-semibold text-slate-700"><CalendarOutlined className="mr-2" />Validity History ({(q.validityHistory || []).length})</span>}>
+          <Card size="small" className="shadow-sm border-gray-200" title={<span className="font-semibold text-slate-700"><CalendarOutlined className="mr-2" />Validity History ({(q.validityHistory || []).length})</span>}>
             {(q.validityHistory || []).length ? <div className="space-y-2">
               {[...(q.validityHistory || [])].reverse().map((entry, index) => (
                 <div key={entry._id || index} className="rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs">

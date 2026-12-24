@@ -132,7 +132,8 @@ export const productApi = {
   // Same contract the page uses: one page at a time, with pagination.hasNext.
   // The backend returns at most 100 products per page.
   async listAll({ page = 1 } = {}) {
-    const res = await api.get('/products', { params: { page, limit: 100, sortBy: 'createdAt', order: 'desc' } });
+    // `context` lets the server apply the sales-executive column setting to this page's data only.
+    const res = await api.get('/products', { params: { page, limit: 100, sortBy: 'createdAt', order: 'desc', context: 'product-master' } });
     const totalPages = res?.pagination?.totalPages || 1;
     return { data: { products: (res?.data || []).map(toPageProduct), pagination: { hasNext: page < totalPages } } };
   },
@@ -140,7 +141,7 @@ export const productApi = {
   getCompanyTaxonomy: () => taxonomyApi.load().then((data) => ({ data })),
   getProductTaxonomy: () => taxonomyApi.load().then((data) => ({ data })),
   async get(id) {
-    const res = await api.get(`/products/${id}`);
+    const res = await api.get(`/products/${id}`, { params: { context: 'product-master' } });
     return { data: toPageProduct(res?.data || {}) };
   },
   async save(id, payload, current) {

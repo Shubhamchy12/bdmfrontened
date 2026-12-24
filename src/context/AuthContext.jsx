@@ -13,6 +13,7 @@ const ACTIVE_COMPANY_KEY = 'bdmtiles_active_company';
 const VIEW_BRANCHES_KEY = 'bdmtiles_view_branches';
 
 const branchId = (branch) => String(branch?._id || branch || '');
+const PRODUCT_WRITE_PERMISSIONS = ['product.master', 'products.create', 'products.update', 'products.delete'];
 const LEGACY_PERMISSION_ALIASES = {
   'lead.management': ['lead.view', 'lead.create', 'lead.update', 'lead.assign', 'lead.app', 'lead.respond', 'lead.followup', 'lead.convert', 'lead.delete'],
   'cheque.management': ['cheque.view', 'cheque.create', 'cheque.deposit', 'cheque.clear', 'cheque.bounce', 'cheque.return'],
@@ -271,6 +272,10 @@ export const AuthProvider = ({ children }) => {
     if (!user) return false;
     if (user.role === 'super_admin' || user.role === 'owner') return true;
     const permissions = user.permissions || [];
+    // Mirrors the server: a Sales Executive only views products, so product write
+    // grants never count for that role (any of them still means "can view").
+    if (permission === 'products.view' && PRODUCT_WRITE_PERMISSIONS.some((id) => permissions.includes(id))) return true;
+    if (user.role === 'sales_executive' && PRODUCT_WRITE_PERMISSIONS.includes(permission)) return false;
     const module = permission.split('.')[0];
     const hasLegacyAlias = Object.entries(LEGACY_PERMISSION_ALIASES)
       .some(([legacy, aliases]) => permissions.includes(legacy) && aliases.includes(permission));

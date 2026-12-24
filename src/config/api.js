@@ -111,6 +111,20 @@ const NO_AUTO_REFRESH_PATHS = [
   '/auth/forgot-password',
   '/auth/reset-password',
 ];
+
+// Writes that are not tied to a branch, so they still work while "All branches" is
+// selected: sign-in, your own account and notifications, user/role administration and
+// global settings.
+const BRANCH_FREE_WRITE_PATHS = [
+  '/auth/',
+  '/me',
+  '/notifications',
+  '/users',
+  '/roles',
+  '/system',
+  '/settings',
+  '/web-management',
+];
 let refreshPromise = null;
 
 const clearStoredAuth = () => {
@@ -175,6 +189,17 @@ api.interceptors.request.use(
       // Reads may span branches; a write always goes to the one working branch.
       const isWrite = !['get', 'head', 'options'].includes(String(config.method || 'get').toLowerCase());
       if (isWrite) {
+        // Saving needs one branch picked in the header. With "All branches" (or several
+        // branches) chosen there is no single branch the record belongs to, so the save
+        // is stopped here instead of silently going to the working branch.
+        const viewingMany = viewBranches === 'all' || viewBranches.includes(',');
+        const isGlobalWrite = BRANCH_FREE_WRITE_PATHS.some((path) => url.startsWith(path));
+        if (viewingMany && !isGlobalWrite) {
+          const error = new Error('Please select one company and branch in the header before saving.');
+          error.config = config;
+          error.response = { status: 400, data: { message: error.message, code: 'BRANCH_NOT_SELECTED' } };
+          return Promise.reject(error);
+        }
         config.headers['X-Branch-Id'] = activeBranchId;
       } else if (viewBranches === 'all') {
         config.headers['X-Branch-Id'] = 'all';
@@ -225,7 +250,12 @@ api.interceptors.response.use(
     // sees what went wrong, regardless of which page/modal they're on.
     // `silent: true` on a request opts out: background calls (GPS pings, polling) report
     // their state in the page itself instead of raising a toast every few seconds.
-    if (config.silent) {
+    // A 403 on a read means the page or widget asked for data this role does not have.
+    // Pages load several things at once (dashboard cards, counters, dropdowns), so
+    // that should not pop "Access Denied" at someone who just signed in. The section
+    // simply stays empty. A 403 on a save/delete still shows, because the user clicked.
+    const isRead = ['get', 'head', 'options'].includes(String(config.method || 'get').toLowerCase());
+    if (config.silent || (status === 403 && isRead)) {
       // no toast
     } else if (error.code === 'ERR_NETWORK' || error.message === 'Network Error') {
       showGlobalError(0, 'Cannot reach the server. Check your internet connection and try again.', config.url);

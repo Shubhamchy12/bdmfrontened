@@ -98,7 +98,7 @@ const menuConfig = {
     icon: Package,
     hasSubmenu: true,
     group: 'Setup',
-    modulePermissions: ['product.master', 'price.list', 'dealer.discounts', 'category.setup', 'dealer.type', 'dealer.category', 'region.master', 'route.master', 'company.master', 'branch.master', 'warehouse.master', 'vehicle.master', 'dealer.master', 'customer.master', 'supplier.master', 'dealer.employee.targets.view', 'stock.view', 'products.create', 'products.update', 'products.delete', 'customer.view', 'vehicle.view'],
+    modulePermissions: ['product.master', 'products.view', 'price.list', 'dealer.discounts', 'category.setup', 'dealer.type', 'dealer.category', 'region.master', 'route.master', 'company.master', 'branch.master', 'warehouse.master', 'vehicle.master', 'dealer.master', 'customer.master', 'supplier.master', 'dealer.employee.targets.view', 'stock.view', 'products.create', 'products.update', 'products.delete', 'customer.view', 'vehicle.view'],
     items: [
       {
         id: 'masters-products',
@@ -106,16 +106,18 @@ const menuConfig = {
         icon: Package,
         hasSubmenu: true,
         items: [
-          { id: 'product-master', title: 'Product Master', icon: Package, path: '/masters/products', permissions: ['product.master', 'products.create', 'products.update', 'products.delete'], roleGrants: { finance_manager: 'products.create' } },
+          { id: 'product-master', title: 'Product Master', icon: Package, path: '/masters/products', permissions: ['product.master', 'products.view', 'products.create', 'products.update', 'products.delete'], roleGrants: { finance_manager: 'products.create', sales_executive: 'products.view' } },
           { id: 'category-master', title: 'Brand & Category Setup', icon: Archive, path: '/masters/categories', permission: 'category.setup', excludeRoles: ['sales_executive', 'finance_manager'] },
-          { id: 'price-list', title: 'Price List', icon: Tag, path: '/masters/price-list', permission: 'price.list', excludeRoles: ['finance_manager'] },
+          { id: 'price-list', title: 'Price List', icon: Tag, path: '/masters/price-list', permission: 'price.list', excludeRoles: ['finance_manager', 'sales_executive'] },
           { id: 'dealer-product-pricing', title: 'Dealer Product Pricing', icon: DollarSign, path: '/masters/dealer-product-pricing', permission: 'dealer.discounts', excludeRoles: ['sales_executive', 'finance_manager'] },
-          { id: 'shade-batch-registry', title: 'Shade & Batch Registry', icon: Layers, path: '/masters/shade-batch-registry', permission: 'stock.view' },
+          { id: 'shade-batch-registry', title: 'Shade & Batch Registry', icon: Layers, path: '/masters/shade-batch-registry', permission: 'stock.view', excludeRoles: ['sales_executive'] },
         ],
       },
       {
         id: 'masters-parties',
         title: 'Dealers, Customers & Suppliers',
+        // A Sales Executive only gets Customer Master (and Employee Targets) here.
+        roleTitles: { sales_executive: 'Customer' },
         icon: Users,
         hasSubmenu: true,
         items: [
@@ -831,8 +833,9 @@ export const getRoleMenuSections = () => [
   menuConfig.warehouse,
   menuConfig.complaints,
   menuConfig.finance,
-  menuConfig.myAccount,
   menuConfig.supplierIncentive,
+  // People group: My Account sits with HR so the Finance heading is not split in two.
+  menuConfig.myAccount,
   menuConfig.hrms,
   menuConfig.assets,
   menuConfig.reports,

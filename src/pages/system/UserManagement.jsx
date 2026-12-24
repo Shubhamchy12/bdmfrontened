@@ -919,21 +919,28 @@ const UserManagement = () => {
             <Form.Item
               name="phone"
               label="Mobile Number"
+              // Exactly 10 digits. Typing or pasting anything else (spaces, +91, letters)
+              // is stripped, and a stored "+91 98765 43210" shows as its 10 digits.
+              getValueProps={(value) => {
+                const digits = String(value || '').replace(/\D/g, '');
+                return { value: digits.length > 10 && /^(91|0)/.test(digits) ? digits.slice(-10) : digits.slice(0, 10) };
+              }}
+              normalize={(value) => String(value || '').replace(/\D/g, '').slice(0, 10)}
               rules={[
                 { required: true, message: 'Mobile number is required' },
                 {
                   validator: (_, value) => {
                     if (!value) return Promise.resolve();
-                    const input = String(value).trim();
-                    const digits = input.replace(/\D/g, '');
-                    return /^[\d\s()+.-]+$/.test(input) && digits.length >= 10 && digits.length <= 15
+                    const raw = String(value).replace(/\D/g, '');
+                    const digits = raw.length > 10 && /^(91|0)/.test(raw) ? raw.slice(-10) : raw;
+                    return /^[6-9]\d{9}$/.test(digits)
                       ? Promise.resolve()
-                      : Promise.reject(new Error('Enter a valid mobile number using digits and standard formatting'));
+                      : Promise.reject(new Error('Enter a 10-digit mobile number starting with 6, 7, 8 or 9'));
                   },
                 },
               ]}
             >
-              <Input inputMode="tel" autoComplete="tel" maxLength={20} placeholder="e.g. 9876543210" />
+              <Input inputMode="numeric" autoComplete="tel" maxLength={10} placeholder="e.g. 9876543210" />
             </Form.Item>
             <Form.Item name="role" label="Role" rules={[{ required: true, message: 'Select a role' }]}>
               <Select

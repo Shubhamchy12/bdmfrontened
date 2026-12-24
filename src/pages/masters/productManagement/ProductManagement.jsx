@@ -1637,11 +1637,44 @@ function ProductFormModal({ editProduct, brands, categories, subCategories, ware
 const stickerPrintPath = (p) => `/sticker-print?productId=${encodeURIComponent(p._id || p.id)}`
 const STICKER_PRINT_PERMISSIONS = ['products.update', 'grn.entry']
 
-function ProductViewModal({ product: p, loading, onClose, onEdit, canEdit, canExport }) {
+// Sales executives see only the fields of the columns the owner allowed. Fields with no column
+// of their own (colour, origin, attributes, stock levels...) are hidden for them as well.
+function maskProductForColumns(p, allowed) {
+  if (!p) return p
+  const has = (k) => allowed.has(k)
+  const out = { ...p }
+  if (!has('image')) out.image_urls = []
+  if (!has('owner') && !has('ownerCode') && !has('ownerType')) out.company_id = null
+  if (!has('brand')) { out.brand_name = ''; out.brand_id = null }
+  if (!has('category')) { out.category_name = ''; out.category_id = null }
+  if (!has('subcategory')) { out.sub_category_name = ''; out.sub_category_id = null }
+  if (!has('collection')) out.collection = ''
+  if (!has('size')) out.size = ''
+  if (!has('finish')) out.finish = ''
+  if (!has('surface')) out.surface = ''
+  if (!has('thickness')) out.thickness = ''
+  if (!has('tileType')) out.tile_type = ''
+  if (!has('grade')) out.grade = ''
+  if (!has('packing')) { out.pcs_per_box = ''; out.sqft_per_box = ''; out.weight_per_box = '' }
+  if (!has('unit')) out.unit = ''
+  if (!has('gst')) out.gst_percent = null
+  if (!has('hsn')) out.hsn_code = ''
+  if (!has('mrp')) out.mrp = 0
+  if (!has('purchase')) { out.purchase_price = 0; out.purchase_rate = 0 }
+  Object.assign(out, {
+    color: '', application: '', anti_skid: '', origin: '', manufacturer: '', barcode: '', design: '',
+    attributes: {}, min_stock_level: null, reorder_level: null,
+  })
+  return out
+}
+
+function ProductViewModal({ product: rawProduct, loading, onClose, onEdit, canEdit, canExport, allowedColumns }) {
   const [imgIdx, setImgIdx] = useState(0)
   const navigate = useNavigate()
   const { hasAnyPermission } = useAuth()
-  if (!p) return null
+  if (!rawProduct) return null
+  const p = allowedColumns ? maskProductForColumns(rawProduct, allowedColumns) : rawProduct
+  const show = (key) => !allowedColumns || allowedColumns.has(key)
 
   const images = (p.image_urls || []).filter(Boolean)
   const v   = (x) => (x && String(x).trim()) ? String(x).trim() : null
@@ -1781,7 +1814,7 @@ function ProductViewModal({ product: p, loading, onClose, onEdit, canEdit, canEx
 
             {/* Image Gallery */}
             <div>
-              <div style={{
+              {show('image') && <div style={{
                 width:'100%', aspectRatio:'1/1', borderRadius:10,
                 background:'var(--bg)', border:'1px solid var(--border)',
                 overflow:'hidden', position:'relative',
@@ -1811,7 +1844,7 @@ function ProductViewModal({ product: p, loading, onClose, onEdit, canEdit, canEx
                     </div>
                   </>
                 )}
-              </div>
+              </div>}
               {/* Thumbnails */}
               {images.length > 1 && (
                 <div style={{ display:'flex', gap:5, flexWrap:'wrap', marginTop:7 }}>
@@ -1824,11 +1857,13 @@ function ProductViewModal({ product: p, loading, onClose, onEdit, canEdit, canEx
               )}
               {/* Status badge */}
               <div style={{ marginTop:10, display:'flex', flexDirection:'column', gap:6 }}>
-                <span className={`badge ${p.is_active !== false ? 'badge-green' : 'badge-gray'}`} style={{ alignSelf:'flex-start' }}>
-                  {p.is_active !== false ? '● Active' : '● Inactive'}
-                </span>
-                {v(p.product_type) && <span className="badge badge-blue" style={{ alignSelf:'flex-start', fontSize:11 }}>{p.product_type}</span>}
-                {v(p.sales_type)   && <span className="badge badge-purple" style={{ alignSelf:'flex-start', fontSize:11 }}>{p.sales_type}</span>}
+                {show('status') && (
+                  <span className={`badge ${p.is_active !== false ? 'badge-green' : 'badge-gray'}`} style={{ alignSelf:'flex-start' }}>
+                    {p.is_active !== false ? '● Active' : '● Inactive'}
+                  </span>
+                )}
+                {!allowedColumns && v(p.product_type) && <span className="badge badge-blue" style={{ alignSelf:'flex-start', fontSize:11 }}>{p.product_type}</span>}
+                {!allowedColumns && v(p.sales_type)   && <span className="badge badge-purple" style={{ alignSelf:'flex-start', fontSize:11 }}>{p.sales_type}</span>}
               </div>
             </div>
 
@@ -1841,13 +1876,13 @@ function ProductViewModal({ product: p, loading, onClose, onEdit, canEdit, canEx
                 <Field label="Alias"         value={v(p.alias)} showEmpty />
                 <Field label="Owner Company" value={v(p.company_id?.name)} />
                 <Field label="Company Type"  value={v(p.company_id?.biz_type)} />
-                <Field label="Added By"      value={creatorLabelOf(p)} highlight />
-                <Field label="Brand"         value={v(p.brand_name)    || v(p.brand_id?.name)} showEmpty />
-                <Field label="Category"      value={v(p.category_name) || v(p.category_id?.name)} showEmpty />
-                <Field label="Sub-Category"  value={v(p.sub_category_name) || v(p.sub_category_id?.name)} showEmpty />
-                <Field label="Unit"          value={v(p.unit)} showEmpty />
-                <Field label="GST %"         value={p.gst_percent != null ? `${p.gst_percent}%` : null} showEmpty />
-                <Field label="HSN Code"      value={v(p.hsn_code)} showEmpty />
+                {show('addedBy') && <Field label="Added By"      value={creatorLabelOf(p)} highlight />}
+                {show('brand') && <Field label="Brand"         value={v(p.brand_name)    || v(p.brand_id?.name)} showEmpty />}
+                {show('category') && <Field label="Category"      value={v(p.category_name) || v(p.category_id?.name)} showEmpty />}
+                {show('subcategory') && <Field label="Sub-Category"  value={v(p.sub_category_name) || v(p.sub_category_id?.name)} showEmpty />}
+                {show('unit') && <Field label="Unit"          value={v(p.unit)} showEmpty />}
+                {show('gst') && <Field label="GST %"         value={p.gst_percent != null ? `${p.gst_percent}%` : null} showEmpty />}
+                {show('hsn') && <Field label="HSN Code"      value={v(p.hsn_code)} showEmpty />}
               </div>
               {v(p.description) && (
                 <div style={{ marginTop:10 }}>
@@ -2546,6 +2581,10 @@ const ALL_COLUMNS = [
   { key:'wholesale',  label:'Wholesale Rate' },
   { key:'status',     label:'Status' },
 ]
+// Always visible to sales executives (and not switchable in the owner's dialog). Mirrors
+// `locked` in BDMTILES-Backend/config/productColumns.js. The Actions/View column is not a
+// data column, so it is always rendered.
+const LOCKED_COLUMNS = ['code', 'name']
 const COL_LABEL = Object.fromEntries(ALL_COLUMNS.map(c => [c.key, c.label]))
 const COL_ALIGN = { packing:'center', unit:'center', gst:'center', mrp:'right', purchase:'right', retail:'right', wholesale:'right' }
 const DEFAULT_COLS = ['image','code','name','owner','brand','category','subcategory','size','finish','unit','gst','mrp','status']
@@ -2576,7 +2615,57 @@ export default function ProductManagement({
   const [page,         setPage]         = useState(1)
   const [showAll,      setShowAll]      = useState(false)   // "View all products" toggle
   // columnOrder = ordered list of the columns the user has chosen to show.
-  const [columnOrder, setColumnOrder] = useState(() => DEFAULT_COLS)
+  const [columnOrderRaw, setColumnOrder] = useState(() => DEFAULT_COLS)
+
+  // ── Sales Executive column visibility (set by owner/admin, stored on the server) ──
+  const isSalesExec = user?.role === 'sales_executive'
+  const canManageSeColumns = ['owner', 'super_admin', 'admin'].includes(user?.role)
+  const [seColumns, setSeColumns] = useState(null)          // null = not loaded yet
+  useEffect(() => {
+    if (!isSalesExec) return
+    let cancelled = false
+    api.get('/products/sales-executive-columns', { silent: true })
+      .then(res => { if (!cancelled) setSeColumns(res?.data?.columns || res?.columns || LOCKED_COLUMNS) })
+      .catch(() => { if (!cancelled) setSeColumns(LOCKED_COLUMNS) })   // fail closed: identity columns only
+    return () => { cancelled = true }
+  }, [isSalesExec])
+  // null for everyone except sales executives.
+  const allowedColumns = useMemo(
+    () => (isSalesExec ? new Set([...(seColumns || []), ...LOCKED_COLUMNS]) : null),
+    [isSalesExec, seColumns]
+  )
+  const pickerColumns = allowedColumns ? ALL_COLUMNS.filter(c => allowedColumns.has(c.key)) : ALL_COLUMNS
+  // The personal column choice can only narrow what a sales executive is allowed to see.
+  const columnOrder = useMemo(
+    () => (allowedColumns ? columnOrderRaw.filter(k => allowedColumns.has(k)) : columnOrderRaw),
+    [allowedColumns, columnOrderRaw]
+  )
+
+  const [seModalOpen, setSeModalOpen] = useState(false)
+  const [seDraft, setSeDraft] = useState([])
+  const [seSaving, setSeSaving] = useState(false)
+  const [seError, setSeError] = useState('')
+  const openSeModal = async () => {
+    setSeError(''); setSeModalOpen(true); setSeDraft(ALL_COLUMNS.map(c => c.key))
+    try {
+      const res = await api.get('/products/sales-executive-columns', { silent: true })
+      setSeDraft([...new Set([...(res?.data?.columns || res?.columns || ALL_COLUMNS.map(c => c.key)), ...LOCKED_COLUMNS])])
+    } catch (e) { setSeError(e?.message || 'Could not load the saved setting.') }
+  }
+  const toggleSeDraft = (key) => {
+    if (LOCKED_COLUMNS.includes(key)) return
+    setSeDraft(prev => prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key])
+  }
+  const saveSeColumns = async () => {
+    setSeSaving(true); setSeError('')
+    try {
+      const res = await api.put('/products/sales-executive-columns', { columns: seDraft })
+      if (res?.success === false) throw new Error(res.message || 'Save failed')
+      setSeModalOpen(false)
+      fire('Sales executive columns saved')
+    } catch (e) { setSeError(e?.response?.data?.message || e?.message || 'Save failed') }
+    finally { setSeSaving(false) }
+  }
   // Excel-like resizing: per-column widths (px) and a uniform row height (px).
   const [colWidths, setColWidths] = useState({})   // { key: widthPx }
   const [rowHeight, setRowHeight] = useState(36)
@@ -3340,6 +3429,19 @@ export default function ProductManagement({
             >
               ⭥ Row Height
             </div>
+            {canManageSeColumns && (
+              <button
+                type="button"
+                onClick={openSeModal}
+                title="Choose which Product Master columns sales executives can see"
+                style={{
+                  display:'inline-flex', alignItems:'center', gap:7, fontSize:12.5, fontWeight:700, color:'#1E2D4A',
+                  padding:'6px 12px', border:'1px solid #000', borderRadius:6, background:'#F4F6FA', cursor:'pointer',
+                }}
+              >
+                <Users size={14}/> Sales Executive Columns
+              </button>
+            )}
             {/* Column picker — choose which individual fields show as columns */}
             <div ref={colPickerRef} style={{ position:'relative' }}>
               <button
@@ -3372,7 +3474,7 @@ export default function ProductManagement({
                       {colSearch && <X size={12} style={{ cursor:'pointer', color:'var(--text-light)' }} onClick={() => setColSearch('')}/>}
                     </div>
                     <div style={{ display:'flex', gap:8 }}>
-                      <button type="button" onClick={() => setColumnOrder(ALL_COLUMNS.map(c => c.key))}
+                      <button type="button" onClick={() => setColumnOrder(pickerColumns.map(c => c.key))}
                         style={{ flex:1, fontSize:11, fontWeight:700, padding:'5px 8px', border:'1px solid #000', borderRadius:5, background:'#fff', cursor:'pointer', color:'#1E2D4A' }}>Select All</button>
                       <button type="button" onClick={() => setColumnOrder(['name'])}
                         style={{ flex:1, fontSize:11, fontWeight:700, padding:'5px 8px', border:'1px solid #000', borderRadius:5, background:'#fff', cursor:'pointer', color:'#1E2D4A' }}>Clear</button>
@@ -3398,7 +3500,7 @@ export default function ProductManagement({
                   {/* Hidden columns — click to add to the end (filtered by search) */}
                   {(() => {
                     const q = colSearch.trim().toLowerCase()
-                    const hidden = ALL_COLUMNS.filter(c => !columnOrder.includes(c.key) && c.label.toLowerCase().includes(q))
+                    const hidden = pickerColumns.filter(c => !columnOrder.includes(c.key) && c.label.toLowerCase().includes(q))
                     if (!hidden.length) return null
                     return (
                       <>
@@ -3952,7 +4054,45 @@ export default function ProductManagement({
           onEdit={(p) => { closeView(); openEdit(p) }}
           canEdit={mayEdit && canManageProduct(viewItem)}
           canExport={mayExport}
+          allowedColumns={allowedColumns}
         />
+      )}
+
+      {seModalOpen && (
+        <div className="modal-overlay" onClick={() => !seSaving && setSeModalOpen(false)}>
+          <div className="modal" style={{ maxWidth:520, width:'100%', maxHeight:'88vh', display:'flex', flexDirection:'column' }} onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <div style={{ fontSize:15, fontWeight:800, color:'var(--text)' }}>Sales Executive Columns</div>
+                <div style={{ fontSize:11.5, color:'var(--text-muted)', marginTop:2 }}>Tick the columns sales executives can see in Product Master.</div>
+              </div>
+              <button className="modal-close" onClick={() => setSeModalOpen(false)} disabled={seSaving}><X size={16}/></button>
+            </div>
+            <div className="modal-body" style={{ padding:'12px 18px', overflowY:'auto' }}>
+              <div style={{ display:'flex', gap:8, marginBottom:10 }}>
+                <button type="button" className="btn btn-sm btn-secondary" onClick={() => setSeDraft(ALL_COLUMNS.map(c => c.key))}>Select all</button>
+                <button type="button" className="btn btn-sm btn-secondary" onClick={() => setSeDraft(ALL_COLUMNS.map(c => c.key))}>Reset to default</button>
+              </div>
+              <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'2px 14px' }}>
+                {ALL_COLUMNS.map(c => {
+                  const locked = LOCKED_COLUMNS.includes(c.key)
+                  return (
+                    <label key={c.key} style={{ display:'flex', alignItems:'center', gap:9, padding:'6px 4px', fontSize:12.5, fontWeight:600, color: locked ? 'var(--text-muted)' : '#1E2D4A', cursor: locked ? 'not-allowed' : 'pointer' }}>
+                      <input type="checkbox" checked={locked || seDraft.includes(c.key)} disabled={locked} onChange={() => toggleSeDraft(c.key)} style={{ cursor:'inherit' }}/>
+                      {c.label}{locked && <Lock size={11} style={{ opacity:.6 }}/>}
+                    </label>
+                  )
+                })}
+              </div>
+              <div style={{ fontSize:11, color:'var(--text-muted)', marginTop:10 }}>Product Code, Product Name and the View button are always shown. Default (never saved) is all columns.</div>
+              {seError && <div style={{ marginTop:8, fontSize:12, color:'#DC2626' }}>{seError}</div>}
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-secondary" onClick={() => setSeModalOpen(false)} disabled={seSaving}>Cancel</button>
+              <button type="button" className="btn btn-primary" onClick={saveSeColumns} disabled={seSaving}>{seSaving ? 'Saving…' : 'Save'}</button>
+            </div>
+          </div>
+        </div>
       )}
 
       {accessTarget && (
