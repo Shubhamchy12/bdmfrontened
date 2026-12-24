@@ -50,15 +50,18 @@ const financeService = {
   getPendingBankReceipts: (params) => api.get('/se-receipts/bank-pending', { params }),
   verifyBankReceipt: (id, data) => api.patch(`/se-receipts/payments/${id}/verify-bank`, data),
 
-  // Cash in hand and handover to accountant (OTP)
+  // Cash in hand and handover to accountant (accountant sends OTP to the SE, SE tells it, accountant verifies)
   getCashSummary: () => api.get('/cash-handovers/summary'),
   getHandoverAccountants: () => api.get('/cash-handovers/accountants'),
   getIncomingHandovers: () => api.get('/cash-handovers/incoming'),
   getCashHandovers: (params) => api.get('/cash-handovers', { params }),
   createCashHandover: (data) => api.post('/cash-handovers', data),
+  getMyPendingHandovers: () => api.get('/cash-handovers/mine/pending'),
+  getCashHandover: (id) => api.get(`/cash-handovers/${id}`),
+  sendHandoverOtp: (id) => api.post(`/cash-handovers/${id}/send-otp`),
   verifyCashHandover: (id, otp) => api.post(`/cash-handovers/${id}/verify`, { otp }),
+  rejectCashHandover: (id, reason) => api.post(`/cash-handovers/${id}/reject`, { reason }),
   cancelCashHandover: (id) => api.post(`/cash-handovers/${id}/cancel`),
-  regenerateHandoverOtp: (id) => api.post(`/cash-handovers/${id}/regenerate`),
 };
 
 export default financeService;

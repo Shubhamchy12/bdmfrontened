@@ -3,8 +3,12 @@ import { Table, Button, Input, InputNumber, Tag, Space, message, Row, Col, Card,
 import { SearchOutlined, ReloadOutlined, CheckCircleOutlined, CarOutlined, UserOutlined, EyeOutlined, PlayCircleOutlined } from '@ant-design/icons';
 import api from '../../config/api.js';
 import { ProductImage } from '../../components/ImageLightbox.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 
 const LoadingVerification = () => {
+  const { hasPermission } = useAuth();
+  // Read-only viewers (dispatch.view only) can open trip details but not start or verify loading.
+  const canAct = hasPermission('dispatch.management');
   const [trips, setTrips] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
@@ -115,8 +119,8 @@ const LoadingVerification = () => {
     { title: 'Actions', width: 220, render: (_, trip) => (
       <Space size="small">
         <Button size="small" icon={<EyeOutlined />} onClick={() => handleViewDetail(trip)}>View</Button>
-        {trip.status === 'planning' && <Button size="small" type="primary" ghost icon={<PlayCircleOutlined />} onClick={() => startLoading(trip)}>Start</Button>}
-        {trip.status === 'loading' && <Button size="small" type="primary" icon={<CheckCircleOutlined />} onClick={() => openVerification(trip)}>Verify</Button>}
+        {canAct && trip.status === 'planning' && <Button size="small" type="primary" ghost icon={<PlayCircleOutlined />} onClick={() => startLoading(trip)}>Start</Button>}
+        {canAct && trip.status === 'loading' && <Button size="small" type="primary" icon={<CheckCircleOutlined />} onClick={() => openVerification(trip)}>Verify</Button>}
         {trip.status === 'loaded' && <Tag color="green" icon={<CheckCircleOutlined />}>Verified</Tag>}
       </Space>
     ) },

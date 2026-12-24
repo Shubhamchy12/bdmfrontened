@@ -3,6 +3,7 @@ import { Table, Button, Input, InputNumber, Select, Tag, Space, message, Modal, 
 import { SearchOutlined, ReloadOutlined, EyeOutlined, UserOutlined, UsergroupAddOutlined, PlusOutlined, PlayCircleOutlined, CheckCircleOutlined, UnorderedListOutlined } from '@ant-design/icons';
 import api from '../../config/api.js';
 import { ProductImage } from '../../components/ImageLightbox.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 
 const STATUS_COLORS = {
   generated: 'default', assigned: 'orange', in_progress: 'blue', picked: 'cyan',
@@ -13,6 +14,9 @@ const STATUS_COLORS = {
 const STATUS_STEPS = ['generated', 'assigned', 'in_progress', 'picked', 'verified', 'sorted', 'packed', 'ready_for_dispatch', 'loaded'];
 
 const PickingListPage = () => {
+  const { hasPermission } = useAuth();
+  // Read-only viewers (e.g. Finance & Accounts, who hold picking.view) see the lists without any action.
+  const canAct = hasPermission('picking.management');
   const [pickLists, setPickLists] = useState([]);
   const [loading, setLoading] = useState(false);
   const [stats, setStats] = useState({});
@@ -231,11 +235,11 @@ const PickingListPage = () => {
     { title: 'Actions', width: 140, render: (_, record) => (
       <Space size="small" wrap>
         <Tooltip title="View"><Button type="text" size="small" icon={<EyeOutlined />} className="text-blue-600" onClick={() => openView(record)} /></Tooltip>
-        {record.status === 'generated' && <Tooltip title="Assign to me"><Button type="text" size="small" icon={<UserOutlined />} className="text-orange-500" onClick={() => handleAction(record._id, 'assign')} /></Tooltip>}
-        {record.status === 'generated' && <Tooltip title="Assign to staff"><Button type="text" size="small" icon={<UsergroupAddOutlined />} className="text-purple-600" onClick={() => openAssign(record)} /></Tooltip>}
-        {record.status === 'assigned' && <Tooltip title="Start picking"><Button type="text" size="small" icon={<PlayCircleOutlined />} className="text-blue-600" onClick={() => handleAction(record._id, 'start')} /></Tooltip>}
-        {record.status === 'in_progress' && <Tooltip title="Record item verification"><Button type="text" size="small" icon={<CheckCircleOutlined />} className="text-cyan-600" onClick={() => openCompletion(record)} /></Tooltip>}
-        {record.status === 'picked' && <Tooltip title="Supervisor verify"><Button type="text" size="small" icon={<CheckCircleOutlined />} className="text-indigo-600" onClick={() => handleAction(record._id, 'verify')} /></Tooltip>}
+        {canAct && record.status === 'generated' && <Tooltip title="Assign to me"><Button type="text" size="small" icon={<UserOutlined />} className="text-orange-500" onClick={() => handleAction(record._id, 'assign')} /></Tooltip>}
+        {canAct && record.status === 'generated' && <Tooltip title="Assign to staff"><Button type="text" size="small" icon={<UsergroupAddOutlined />} className="text-purple-600" onClick={() => openAssign(record)} /></Tooltip>}
+        {canAct && record.status === 'assigned' && <Tooltip title="Start picking"><Button type="text" size="small" icon={<PlayCircleOutlined />} className="text-blue-600" onClick={() => handleAction(record._id, 'start')} /></Tooltip>}
+        {canAct && record.status === 'in_progress' && <Tooltip title="Record item verification"><Button type="text" size="small" icon={<CheckCircleOutlined />} className="text-cyan-600" onClick={() => openCompletion(record)} /></Tooltip>}
+        {canAct && record.status === 'picked' && <Tooltip title="Supervisor verify"><Button type="text" size="small" icon={<CheckCircleOutlined />} className="text-indigo-600" onClick={() => handleAction(record._id, 'verify')} /></Tooltip>}
       </Space>
     ) },
   ];
@@ -251,10 +255,12 @@ const PickingListPage = () => {
         </div>
         <Space>
           <Button icon={<ReloadOutlined />} onClick={() => { fetchPickLists(); loadStats(); }} loading={loading}>Refresh</Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={openGenerate}
-            style={{ background: '#FF5F03', borderColor: '#FF5F03' }}>
-            Generate Pick List
-          </Button>
+          {canAct && (
+            <Button type="primary" icon={<PlusOutlined />} onClick={openGenerate}
+              style={{ background: '#FF5F03', borderColor: '#FF5F03' }}>
+              Generate Pick List
+            </Button>
+          )}
         </Space>
       </div>
 

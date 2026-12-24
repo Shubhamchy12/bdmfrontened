@@ -241,9 +241,10 @@ const OrderViewPage = () => {
 // Staff without the dashboard (for example a receptionist who may only add leads) land on the
 // page they can use instead of the 'Unauthorized' screen.
 const DashboardEntry = () => {
-  const { hasPermission, user } = useAuth();
-  // Sales executives get their own field dashboard instead of the admin one.
-  if (user?.role === 'sales_executive' && hasPermission('sales.executive.app')) return <Navigate to="/field" replace />;
+  const { hasPermission } = useAuth();
+  // Sales executives on the web use the normal dashboard and the web modules they were
+  // given. The Market Executive field screens are for the mobile app, so there is no
+  // automatic redirect to /field here.
   if (!hasPermission('dashboard.view') && hasPermission('lead.create')) return <Navigate to="/crm/add-lead" replace />;
   return <ProtectedRoute requiredPermission="dashboard.view"><OwnerDashboard /></ProtectedRoute>;
 };
@@ -341,7 +342,7 @@ const App = () => {
         <Route
           path="/masters/products"
           element={
-            <ProtectedRoute requiredPermission="product.master">
+            <ProtectedRoute requiredAnyPermissions={['product.master', 'products.create', 'products.update', 'products.delete']}>
               <ProductManagementPage />
             </ProtectedRoute>
           }
@@ -450,9 +451,9 @@ const App = () => {
             </ProtectedRoute>
           }
         />
-        <Route path="/masters/customers" element={<ProtectedRoute requiredPermission="customer.master"><CustomerMaster /></ProtectedRoute>} />
+        <Route path="/masters/customers" element={<ProtectedRoute requiredAnyPermissions={['customer.master', 'customer.view']}><CustomerMaster /></ProtectedRoute>} />
         <Route path="/masters/wallets" element={<ProtectedRoute requiredPermission="wallet.manage"><WalletManagementPage /></ProtectedRoute>} />
-        <Route path="/masters/vehicles" element={<ProtectedRoute requiredPermission="vehicle.master"><VehicleMaster /></ProtectedRoute>} />
+        <Route path="/masters/vehicles" element={<ProtectedRoute requiredAnyPermissions={['vehicle.master', 'vehicle.view']}><VehicleMaster /></ProtectedRoute>} />
         <Route path="/masters/shade-batch-registry" element={<ProtectedRoute requiredPermission="stock.view"><ShadeBatchRegistry /></ProtectedRoute>} />
         <Route
           path="/masters/dealer-employee-targets"
@@ -724,18 +725,18 @@ const App = () => {
         <Route path="/de-app/history" element={<ProtectedRoute requiredPermission="de.history.view"><DEHistory /></ProtectedRoute>} />
 
         {/* Inventory — additional */}
-        <Route path="/inventory/physical-audit" element={<ProtectedRoute requiredAnyPermissions={['stock.audit.create', 'stock.audit.count', 'stock.audit.submit', 'stock.audit.approve', 'stock.audit.reverse']}><PhysicalAudit /></ProtectedRoute>} />
+        <Route path="/inventory/physical-audit" element={<ProtectedRoute requiredAnyPermissions={['stock.audit.view', 'stock.audit.create', 'stock.audit.count', 'stock.audit.submit', 'stock.audit.approve', 'stock.audit.reverse']}><PhysicalAudit /></ProtectedRoute>} />
         <Route path="/inventory/stock-alerts" element={<ProtectedRoute requiredPermission="stock.view"><StockAlerts /></ProtectedRoute>} />
         <Route path="/inventory/samples" element={<ProtectedRoute requiredPermission="stock.view"><SampleManagement /></ProtectedRoute>} />
 
         {/* Warehouse Operations — handled by new pages below */}
-        <Route path="/warehouse/sorting-list" element={<ProtectedRoute requiredPermission="sorting.management"><SortingList /></ProtectedRoute>} />
-        <Route path="/warehouse/loading-verification" element={<ProtectedRoute requiredPermission="dispatch.management"><LoadingVerification /></ProtectedRoute>} />
+        <Route path="/warehouse/sorting-list" element={<ProtectedRoute requiredAnyPermissions={['sorting.management', 'sorting.view']}><SortingList /></ProtectedRoute>} />
+        <Route path="/warehouse/loading-verification" element={<ProtectedRoute requiredAnyPermissions={['dispatch.management', 'dispatch.view']}><LoadingVerification /></ProtectedRoute>} />
 
         {/* Dispatch & Delivery */}
-        <Route path="/dispatch/delivery-assignment" element={<ProtectedRoute requiredPermission="dispatch.management"><DeliveryAssignment /></ProtectedRoute>} />
+        <Route path="/dispatch/delivery-assignment" element={<ProtectedRoute requiredAnyPermissions={['dispatch.management', 'dispatch.view']}><DeliveryAssignment /></ProtectedRoute>} />
         <Route path="/dispatch/delivery-monitoring" element={<ProtectedRoute requiredPermission="dispatch.management"><DeliveryMonitoring /></ProtectedRoute>} />
-        <Route path="/dispatch/delivery-history" element={<ProtectedRoute requiredPermission="dispatch.management"><DeliveryHistory /></ProtectedRoute>} />
+        <Route path="/dispatch/delivery-history" element={<ProtectedRoute requiredAnyPermissions={['dispatch.management', 'dispatch.view']}><DeliveryHistory /></ProtectedRoute>} />
         <Route path="/dispatch/live-tracking" element={<ProtectedRoute requiredPermission="dispatch.management"><PlaceholderPage title="Live Tracking" /></ProtectedRoute>} />
         <Route path="/dispatch/route-optimization" element={<ProtectedRoute requiredPermission="dispatch.management"><PlaceholderPage title="Route Optimization" /></ProtectedRoute>} />
 
@@ -777,8 +778,8 @@ const App = () => {
         <Route path="/sales-purchase/quotation-manager" element={<ProtectedRoute requiredPermission="quotation.management"><QuotationManager /></ProtectedRoute>} />
         <Route path="/sales-purchase/invoices" element={<ProtectedRoute requiredPermission="invoice"><InvoiceManager /></ProtectedRoute>} />
         <Route path="/inventory/stock-transfers" element={<ProtectedRoute requiredPermission="stock.transfer"><StockTransferPage /></ProtectedRoute>} />
-        <Route path="/warehouse/picking-list" element={<ProtectedRoute requiredPermission="picking.management"><PickingListPage /></ProtectedRoute>} />
-        <Route path="/warehouse/dispatch-planning" element={<ProtectedRoute requiredPermission="dispatch.management"><DispatchPlanningPage /></ProtectedRoute>} />
+        <Route path="/warehouse/picking-list" element={<ProtectedRoute requiredAnyPermissions={['picking.management', 'picking.view']}><PickingListPage /></ProtectedRoute>} />
+        <Route path="/warehouse/dispatch-planning" element={<ProtectedRoute requiredAnyPermissions={['dispatch.management', 'dispatch.view']}><DispatchPlanningPage /></ProtectedRoute>} />
         <Route path="/warehouse/delivery-tracking" element={<ProtectedRoute requiredAnyPermissions={['delivery.view', 'delivery.tracking']}><DeliveryTrackingPage /></ProtectedRoute>} />
         <Route path="/sales-purchase/supplier-schemes" element={<ProtectedRoute requiredPermission="scheme.entry"><SupplierSchemePage /></ProtectedRoute>} />
         <Route path="/finance/bank-reconciliation" element={<ProtectedRoute requiredPermission="reconciliation"><BankReconciliationPage /></ProtectedRoute>} />

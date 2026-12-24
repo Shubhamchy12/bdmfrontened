@@ -8,6 +8,7 @@ import {
 } from '@ant-design/icons';
 import crmService from '../../services/crmService.js';
 import masterService from '../../services/masterService.js';
+import { useAuth } from '../../context/AuthContext.jsx';
 
 const STATUS_COLORS = {
   planned: 'blue', loaded: 'orange', in_transit: 'purple',
@@ -15,6 +16,9 @@ const STATUS_COLORS = {
 };
 
 const DeliveryAssignment = () => {
+  const { hasPermission } = useAuth();
+  // Read-only viewers (dispatch.view only) can see assignments but not assign or dispatch.
+  const canAct = hasPermission('dispatch.management');
   const [dispatches, setDispatches] = useState([]);
   const [loading, setLoading] = useState(false);
   const [stats, setStats] = useState({});
@@ -145,7 +149,7 @@ const DeliveryAssignment = () => {
       title: 'Actions', width: 200,
       render: (_, r) => (
         <Space size="small">
-          {r.status === 'planned' && (
+          {canAct && r.status === 'planned' && (
             <Button size="small" type="primary"
               style={{ background: '#FF5F03', borderColor: '#FF5F03' }}
               icon={<CarOutlined />}
@@ -153,7 +157,7 @@ const DeliveryAssignment = () => {
               Assign
             </Button>
           )}
-          {r.status === 'loaded' && (
+          {canAct && r.status === 'loaded' && (
             <Button size="small" type="primary" icon={<SendOutlined />}
               style={{ background: '#722ed1', borderColor: '#722ed1' }}
               onClick={() => dispatchOut(r._id)}>

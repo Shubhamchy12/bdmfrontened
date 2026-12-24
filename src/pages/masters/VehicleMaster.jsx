@@ -39,7 +39,10 @@ const CAPACITY_UNIT_LABELS = Object.fromEntries(CAPACITY_UNITS.map(unit => [unit
 const toDateInput = value => value ? new Date(value).toISOString().slice(0, 10) : undefined;
 
 const VehicleMaster = () => {
-  const { activeBranchId } = useAuth();
+  const { activeBranchId, hasPermission } = useAuth();
+  // Roles with only vehicle.view (e.g. Finance & Accounts) see the list and details,
+  // but cannot add, edit or delete. The server enforces the same split.
+  const canManage = hasPermission('vehicle.master');
   const [vehicles, setVehicles] = useState([]);
   const [deliveryExecutives, setDeliveryExecutives] = useState([]);
   const [executivesLoading, setExecutivesLoading] = useState(false);
@@ -63,7 +66,7 @@ const VehicleMaster = () => {
   useEffect(() => { fetchVehicles(); }, [fetchVehicles]);
 
   const fetchDeliveryExecutives = useCallback(async () => {
-    if (!activeBranchId) {
+    if (!activeBranchId || !canManage) {
       setDeliveryExecutives([]);
       return;
     }
@@ -73,7 +76,7 @@ const VehicleMaster = () => {
       if (res.success) setDeliveryExecutives(res.data || []);
     } catch (err) { message.error(err.message); }
     finally { setExecutivesLoading(false); }
-  }, [activeBranchId]);
+  }, [activeBranchId, canManage]);
 
   useEffect(() => { fetchDeliveryExecutives(); }, [fetchDeliveryExecutives]);
 
@@ -165,13 +168,15 @@ const VehicleMaster = () => {
       render: (_, record) => (
         <Space size="small">
           <Button type="text" size="small" icon={<EyeOutlined />} className="text-blue-600" onClick={() => setViewRecord(record)} />
-          <Button type="text" size="small" icon={<EditOutlined />} onClick={() => handleEdit(record)} />
-          <DoubleConfirmDelete
-            title="Delete Vehicle"
-            recordName={record.vehicleNumber}
-            onConfirm={() => handleDelete(record._id)}
-            trigger={<Button type="text" size="small" danger icon={<DeleteOutlined />} />}
-          />
+          {canManage && <Button type="text" size="small" icon={<EditOutlined />} onClick={() => handleEdit(record)} />}
+          {canManage && (
+            <DoubleConfirmDelete
+              title="Delete Vehicle"
+              recordName={record.vehicleNumber}
+              onConfirm={() => handleDelete(record._id)}
+              trigger={<Button type="text" size="small" danger icon={<DeleteOutlined />} />}
+            />
+          )}
         </Space>
       )},
   ];
@@ -183,14 +188,16 @@ const VehicleMaster = () => {
           <h1 className="text-2xl font-bold text-gray-800">Vehicle Master</h1>
           <p className="text-sm text-gray-500 mt-0.5">Manage vehicles for dispatch — number, driver, capacity, documents</p>
         </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => {
-          setEditRecord(null);
-          form.resetFields();
-          form.setFieldsValue({ vehicleType: 'truck', capacityUnit: 'tons', isActive: true });
-          setShowForm(true);
-        }}>
-          Add Vehicle
-        </Button>
+        {canManage && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => {
+            setEditRecord(null);
+            form.resetFields();
+            form.setFieldsValue({ vehicleType: 'truck', capacityUnit: 'tons', isActive: true });
+            setShowForm(true);
+          }}>
+            Add Vehicle
+          </Button>
+        )}
       </div>
 
       <Row gutter={16} className="mb-4">

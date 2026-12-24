@@ -40,7 +40,12 @@ export const buildSidebarPermissionSections = (known, role) => {
       permissions,
       // When a page accepts any of several permissions, ticking it grants only the
       // first (the page's main one) so it never hands out e.g. an approve right.
-      grant: permissions[0],
+      // A role can name a narrower grant (e.g. Finance & Accounts gets add-only Product
+      // Master and read-only Customer/Vehicle Master) so ticking the page never hands
+      // it the full permission.
+      grant: (role && item.roleGrants?.[role] && permissions.includes(item.roleGrants[role]))
+        ? item.roleGrants[role]
+        : permissions[0],
       roles: item.roles,
     }];
   });

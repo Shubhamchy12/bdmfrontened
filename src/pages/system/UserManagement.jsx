@@ -146,6 +146,10 @@ const AccountAccessPreview = ({ form, permissionsConfig, rolePermissions, roleIn
   </Form.Item>
 );
 
+// Roles that can be assigned several companies and branches. Every other role gets one of each.
+const MULTI_SCOPE_ROLES = ['finance_manager'];
+const allowsMultipleScopes = (role) => MULTI_SCOPE_ROLES.includes(role);
+
 const UserManagement = () => {
   const { user: currentUser, refreshUser } = useAuth();
   const [users, setUsers] = useState([]);
@@ -281,6 +285,20 @@ const UserManagement = () => {
   // then add or remove modules manually. Roles with unrestricted access ('*') keep
   // role defaults because the UI never grants the wildcard.
   const handleRoleChange = (role) => {
+    // Only Finance & Accounts may hold several companies/branches. Moving to any other
+    // role keeps just the first of each, so the single-select fields stay consistent.
+    if (!allowsMultipleScopes(role)) {
+      const companyIds = (form.getFieldValue('assignedCompanies') || []).slice(0, 1);
+      const allowed = new Set(branchesForCompanies(companyIds).map((branch) => branch._id));
+      const keptBranches = (form.getFieldValue('assignedBranches') || [])
+        .filter((id) => !companies.length || allowed.has(id))
+        .slice(0, 1);
+      form.setFieldsValue({
+        assignedCompanies: companyIds,
+        assignedBranches: keptBranches,
+        defaultBranch: keptBranches[0],
+      });
+    }
     if (selectedUser) return;
     const preset = rolePermissions[role] || [];
     if (preset.includes('*')) {
@@ -340,7 +358,7 @@ const UserManagement = () => {
     const currentDefault = form.getFieldValue('defaultBranch');
     form.setFieldsValue({
       assignedBranches: keptBranches,
-      defaultBranch: currentDefault && keptBranches.includes(currentDefault) ? currentDefault : undefined,
+      defaultBranch: currentDefault && keptBranches.includes(currentDefault) ? currentDefault : keptBranches[0],
     });
   };
 
@@ -353,8 +371,13 @@ const UserManagement = () => {
   const handleSaveUser = async () => {
     try {
       const values = await form.validateFields();
-      // One branch per user: it is always the default branch too.
-      values.defaultBranch = (values.assignedBranches || [])[0] || undefined;
+      if (allowsMultipleScopes(values.role)) {
+        // Several branches: keep the chosen default, or fall back to the first branch.
+        values.defaultBranch = values.defaultBranch || (values.assignedBranches || [])[0] || undefined;
+      } else {
+        // One branch per user: it is always the default branch too.
+        values.defaultBranch = (values.assignedBranches || [])[0] || undefined;
+      }
       if (values.defaultBranch && !(values.assignedBranches || []).includes(values.defaultBranch)) {
         message.error('Default branch must be selected in Assigned Branches');
         return;
@@ -1012,29 +1035,56 @@ const UserManagement = () => {
           </>)}
 
           <Divider orientation="left">Company &amp; Branch Assignment</Divider>
-          <div className="grid grid-cols-1 gap-0 md:grid-cols-2 md:gap-4">
-            <Form.Item
-              name="assignedCompanies"
-              label="Assigned Companies"
-              rules={[{ required: companies.length > 0, type: 'array', min: companies.length > 0 ? 1 : 0, message: 'Select a company first' }]}
-              // One company per user. The API still takes an array, so the single
-              // pick is stored as a one-item list.
-              getValueProps={(value) => ({ value: Array.isArray(value) ? value[0] : value })}
-              normalize={(value) => (value ? [value] : [])}
-            >
-              <Select
-                showSearch
-                allowClear
-                optionFilterProp="label"
-                placeholder="Select company first"
-                options={companies.map((company) => ({ value: company._id, label: company.tradeName ? `${company.legalName} (${company.tradeName})` : company.legalName }))}
-                onChange={(value) => handleCompanyChange(value ? [value] : [])}
-              />
-            </Form.Item>
-          </div>
-
-          <Form.Item noStyle shouldUpdate={(previous, current) => previous.assignedCompanies !== current.assignedCompanies || previous.assignedBranches !== current.assignedBranches}>
+          <Form.Item noStyle shouldUpdate={(previous, current) => previous.role !== current.role}>
             {() => {
+              const multiScope = allowsMultipleScopes(form.getFieldValue('role'));
+              const companyOptions = companies.map((company) => ({ value: company._id, label: company.tradeName ? `${company.legalName} (${company.tradeName})` : company.legalName }));
+              return (
+                <div className="grid grid-cols-1 gap-0 md:grid-cols-2 md:gap-4">
+                  {multiScope ? (
+                    <Form.Item
+                      name="assignedCompanies"
+                      label="Assigned Companies"
+                      rules={[{ required: companies.length > 0, type: 'array', min: companies.length > 0 ? 1 : 0, message: 'Select a company first' }]}
+                    >
+                      <Select
+                        mode="multiple"
+                        showSearch
+                        allowClear
+                        optionFilterProp="label"
+                        placeholder="Select companies first"
+                        options={companyOptions}
+                        onChange={(value) => handleCompanyChange(value || [])}
+                      />
+                    </Form.Item>
+                  ) : (
+                    <Form.Item
+                      name="assignedCompanies"
+                      label="Assigned Companies"
+                      rules={[{ required: companies.length > 0, type: 'array', min: companies.length > 0 ? 1 : 0, message: 'Select a company first' }]}
+                      // One company per user. The API still takes an array, so the single
+                      // pick is stored as a one-item list.
+                      getValueProps={(value) => ({ value: Array.isArray(value) ? value[0] : value })}
+                      normalize={(value) => (value ? [value] : [])}
+                    >
+                      <Select
+                        showSearch
+                        allowClear
+                        optionFilterProp="label"
+                        placeholder="Select company first"
+                        options={companyOptions}
+                        onChange={(value) => handleCompanyChange(value ? [value] : [])}
+                      />
+                    </Form.Item>
+                  )}
+                </div>
+              );
+            }}
+          </Form.Item>
+
+          <Form.Item noStyle shouldUpdate={(previous, current) => previous.role !== current.role || previous.assignedCompanies !== current.assignedCompanies || previous.assignedBranches !== current.assignedBranches}>
+            {() => {
+              const multiScope = allowsMultipleScopes(form.getFieldValue('role'));
               const selectedCompanies = form.getFieldValue('assignedCompanies') || [];
               const availableBranches = branchesForCompanies(selectedCompanies);
               const toOption = (branch) => ({ value: branch._id, label: `${branch.branchCode} — ${branch.name}` });
@@ -1042,27 +1092,40 @@ const UserManagement = () => {
                 <div className="grid grid-cols-1 gap-0 md:grid-cols-2 md:gap-4">
                   <Form.Item
                     name="assignedBranches"
-                    label="Assigned Branch"
+                    label={multiScope ? 'Assigned Branches' : 'Assigned Branch'}
                     rules={[{ required: branches.length > 0, type: 'array', min: branches.length > 0 ? 1 : 0, message: 'Assign a branch' }]}
-                    // One branch per user, stored as a one-item list for the API.
-                    getValueProps={(value) => ({ value: Array.isArray(value) ? value[0] : value })}
-                    normalize={(value) => (value ? [value] : [])}
+                    // Single-branch roles store one pick as a one-item list for the API;
+                    // multi-scope roles use the array as is.
+                    {...(multiScope ? {} : {
+                      getValueProps: (value) => ({ value: Array.isArray(value) ? value[0] : value }),
+                      normalize: (value) => (value ? [value] : []),
+                    })}
                   >
                     <Select
+                      mode={multiScope ? 'multiple' : undefined}
                       showSearch
                       allowClear
                       optionFilterProp="label"
                       disabled={companies.length > 0 && !selectedCompanies.length}
-                      placeholder={companies.length > 0 && !selectedCompanies.length ? 'Select a company first' : 'Select branch'}
+                      placeholder={companies.length > 0 && !selectedCompanies.length ? 'Select a company first' : (multiScope ? 'Select branches' : 'Select branch')}
                       notFoundContent="No branches are linked to the selected company"
                       options={availableBranches.map(toOption)}
-                      // With a single branch, it is also the default branch.
-                      onChange={(selected) => form.setFieldValue('defaultBranch', selected || undefined)}
+                      onChange={(selected) => {
+                        if (!multiScope) {
+                          // With a single branch, it is also the default branch.
+                          form.setFieldValue('defaultBranch', selected || undefined);
+                          return;
+                        }
+                        // Keep the default if it is still chosen, otherwise use the first branch.
+                        const chosen = selected || [];
+                        const currentDefault = form.getFieldValue('defaultBranch');
+                        form.setFieldValue('defaultBranch', chosen.includes(currentDefault) ? currentDefault : chosen[0]);
+                      }}
                     />
                   </Form.Item>
                   <Form.Item name="defaultBranch" label="Default Branch">
                     <Select
-                      disabled
+                      disabled={!multiScope}
                       options={availableBranches
                         .filter((branch) => (form.getFieldValue('assignedBranches') || []).includes(branch._id))
                         .map(toOption)}

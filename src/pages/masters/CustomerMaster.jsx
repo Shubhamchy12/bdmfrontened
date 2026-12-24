@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Table, Button, Input, Select, Tag, Space, Form, InputNumber, Modal, message, Tooltip, Row, Col, Card, Statistic, DatePicker } from 'antd';
 import { PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined, ReloadOutlined, EyeOutlined, UserOutlined, TeamOutlined, ShopOutlined, ToolOutlined } from '@ant-design/icons';
 import api from '../../config/api.js';
+import { useAuth } from '../../context/AuthContext.jsx';
 import ModuleRecycleBin from '../../components/ModuleRecycleBin.jsx';
 import DoubleConfirmDelete from '../../components/DoubleConfirmDelete.jsx';
 
@@ -41,6 +42,10 @@ const getTypeColor = (type) => {
 };
 
 const CustomerMaster = () => {
+  // Writes need dealer.master on the server. Roles holding only the read-only
+  // customer.view (e.g. Finance & Accounts) get a view-only page.
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission('dealer.master');
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20, total: 0 });
@@ -173,15 +178,19 @@ const CustomerMaster = () => {
           <Tooltip title="View">
             <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => setViewCustomer(record)} />
           </Tooltip>
-          <Tooltip title="Edit">
-            <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openModal(record)} />
-          </Tooltip>
-          <DoubleConfirmDelete
-            title="Delete Customer"
-            recordName={record.name}
-            onConfirm={() => handleDelete(record._id)}
-            trigger={<Tooltip title="Delete"><Button type="text" size="small" danger icon={<DeleteOutlined />} /></Tooltip>}
-          />
+          {canWrite && (
+            <Tooltip title="Edit">
+              <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openModal(record)} />
+            </Tooltip>
+          )}
+          {canWrite && (
+            <DoubleConfirmDelete
+              title="Delete Customer"
+              recordName={record.name}
+              onConfirm={() => handleDelete(record._id)}
+              trigger={<Tooltip title="Delete"><Button type="text" size="small" danger icon={<DeleteOutlined />} /></Tooltip>}
+            />
+          )}
         </Space>
       ),
     },
@@ -194,8 +203,8 @@ const CustomerMaster = () => {
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-gray-800">Customer Master</h1>
         <Space>
-          <ModuleRecycleBin module="customer" title="Deleted Customers" onRestore={fetchCustomers} />
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => openModal()}>Add Customer</Button>
+          {canWrite && <ModuleRecycleBin module="customer" title="Deleted Customers" onRestore={fetchCustomers} />}
+          {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={() => openModal()}>Add Customer</Button>}
         </Space>
       </div>
 
@@ -277,9 +286,9 @@ const CustomerMaster = () => {
         open={Boolean(viewCustomer)}
         onCancel={() => setViewCustomer(null)}
         footer={[
-          <Button key="edit" type="primary" icon={<EditOutlined />} onClick={() => { const record = viewCustomer; setViewCustomer(null); openModal(record); }}>Edit</Button>,
+          canWrite && <Button key="edit" type="primary" icon={<EditOutlined />} onClick={() => { const record = viewCustomer; setViewCustomer(null); openModal(record); }}>Edit</Button>,
           <Button key="close" onClick={() => setViewCustomer(null)}>Close</Button>,
-        ]}
+        ].filter(Boolean)}
         width={760}
       >
         {viewCustomer ? (
