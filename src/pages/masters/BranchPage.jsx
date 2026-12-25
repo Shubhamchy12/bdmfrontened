@@ -10,6 +10,7 @@ import {
 import RecordDetailModal from '../../components/RecordDetailModal.jsx';
 import masterService from '../../services/masterService.js';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { resolveMapLocation } from '../../utils/mapLocation.js';
 
 const STATES = [
   ['29', 'Karnataka'], ['27', 'Maharashtra'], ['24', 'Gujarat'], ['33', 'Tamil Nadu'],
@@ -29,6 +30,22 @@ const BranchPage = () => {
   const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [mapLink, setMapLink] = useState('');
+  const [mapNote, setMapNote] = useState('');
+  const [mapLoading, setMapLoading] = useState(false);
+  // Pasted Google Maps link -> fill Latitude / Longitude.
+  const readMapLink = async (value) => {
+    const text = String(value || '').trim();
+    if (!text) return;
+    setMapLoading(true);
+    try {
+      const { lat, lng } = await resolveMapLocation(text);
+      form.setFieldsValue({ latitude: lat, longitude: lng });
+      setMapNote(`✓ Location mil gayi: ${lat}, ${lng}`);
+    } catch (error) {
+      setMapNote(error.message || 'Link se location nahi mili.');
+    } finally { setMapLoading(false); }
+  };
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState(undefined);
   const [editing, setEditing] = useState(null);
@@ -89,12 +106,14 @@ const BranchPage = () => {
 
   const showCreate = () => {
     setEditing(null);
+    setMapLink(''); setMapNote('');
     form.setFieldsValue(initialValues);
     setOpen(true);
   };
 
   const showEdit = async (record) => {
     setEditing(record);
+    setMapLink(''); setMapNote('');
     try {
       const response = await masterService.getBranch(record._id);
       const branch = response.data || record;
@@ -320,6 +339,19 @@ const BranchPage = () => {
             <Col span={8}><Form.Item name="phone" label="Phone"><Input /></Form.Item></Col>
             <Col span={8}><Form.Item name="email" label="Email" rules={[{ type: 'email' }]}><Input /></Form.Item></Col>
           </Row>
+          <Form.Item label="Branch location (Google Maps link)"
+            extra={mapNote || 'Google Maps mein branch kholiye → Share → Copy link, aur yahan paste kijiye. Latitude / Longitude apne aap bhar jayenge.'}>
+            <Input.Search
+              value={mapLink}
+              placeholder="https://maps.app.goo.gl/...  ya  12.9716, 77.5946"
+              enterButton="Get location"
+              loading={mapLoading}
+              allowClear
+              onChange={(e) => { setMapLink(e.target.value); setMapNote(''); }}
+              onPaste={(e) => { const text = e.clipboardData.getData('text'); if (text) { e.preventDefault(); setMapLink(text); readMapLink(text); } }}
+              onSearch={(value) => readMapLink(value)}
+            />
+          </Form.Item>
           <Row gutter={16}>
             <Col xs={24} md={8}><Form.Item name="latitude" label="Latitude" extra="Used to work out quotation freight."><InputNumber className="w-full" min={-90} max={90} step={0.000001} placeholder="e.g. 12.971599" /></Form.Item></Col>
             <Col xs={24} md={8}><Form.Item name="longitude" label="Longitude"><InputNumber className="w-full" min={-180} max={180} step={0.000001} placeholder="e.g. 77.594566" /></Form.Item></Col>

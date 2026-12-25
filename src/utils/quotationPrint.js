@@ -1,4 +1,5 @@
 import getImageUrl from './imageUrl.js';
+import { packOf } from './productPack.js';
 
 const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve',
   'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
@@ -75,15 +76,8 @@ export function buildQuotationPrintHtml(q) {
   const gross = items.reduce((s, i) => s + num(i.rate) * num(i.quantity), 0);
   const itemDiscountTotal = Math.max(0, gross - taxable);
 
-  // GST split by rate.
-  const byRate = new Map();
-  items.forEach((i) => {
-    const rate = num(i.gstPercentage);
-    const row = byRate.get(rate) || { cgst: 0, sgst: 0, igst: 0 };
-    row.cgst += num(i.cgst); row.sgst += num(i.sgst); row.igst += num(i.igst);
-    byRate.set(rate, row);
-  });
-  const rates = [...byRate.keys()].sort((a, b) => a - b);
+  // Line amounts already include GST; the PDF shows no separate GST section.
+  const itemsTotal = items.reduce((s, i) => s + num(i.totalAmount), 0);
 
   const charges = [
     ['Freight', q.freightCharges], ['Loading', q.loadingCharges],
@@ -101,11 +95,24 @@ export function buildQuotationPrintHtml(q) {
 
   const kv = (label, value) => (value ? `<div><span class="k">${esc(label)}:</span> ${esc(value)}</div>` : '');
 
+  // Sq.ft for a line: stored item.sqft, else boxes x SQFT / BOX, else the qty itself when the unit is sq.ft.
+  const sqftInfo = (item) => {
+    const p = item.product && typeof item.product === 'object' ? item.product : {};
+    const perBox = packOf(p).sqftPerBox;
+    const unit = String(item.unit || '').toLowerCase().replace(/[^a-z]/g, '');
+    const isSqftUnit = ['sqft', 'sft', 'squarefeet', 'squarefoot'].includes(unit);
+    let sqft = num(item.sqft);
+    if (!(sqft > 0)) sqft = isSqftUnit ? num(item.quantity) : (perBox > 0 ? num(item.quantity) * perBox : 0);
+    const ratePerSqft = isSqftUnit ? num(item.rate) : (perBox > 0 ? num(item.rate) / perBox : 0);
+    return { sqft, ratePerSqft, perBox };
+  };
+  const totalSqft = items.reduce((s, i) => s + sqftInfo(i).sqft, 0);
+
   const rows = items.map((item, idx) => {
     const p = item.product && typeof item.product === 'object' ? item.product : {};
+    const { sqft, ratePerSqft, perBox } = sqftInfo(item);
     const sub = joinParts([p.tileSize, p.finish, item.shade, p.brand?.name], ' · ');
     const lineDisc = Math.max(0, num(item.rate) * num(item.quantity) - num(item.taxableAmount));
-    const gstAmt = num(item.gstAmount) || num(item.cgst) + num(item.sgst) + num(item.igst);
     return `<tr>
       <td class="c">${idx + 1}</td>
       <td>${esc(item.productCode || p.productCode)}</td>
@@ -113,20 +120,12 @@ export function buildQuotationPrintHtml(q) {
       <td class="c">${esc(p.hsnCode || item.hsnCode)}</td>
       <td class="r">${qty(item.quantity)}</td>
       <td class="c">${esc(item.unit)}</td>
+      <td class="r">${sqft > 0 ? qty(Math.round(sqft * 100) / 100) : '-'}${perBox > 0 ? `<div class="sub">${qty(perBox)} / box</div>` : ''}</td>
       <td class="r">${money(item.rate)}</td>
+      <td class="r">${ratePerSqft > 0 ? money(ratePerSqft) : '-'}</td>
       <td class="r">${lineDisc > 0 ? money(lineDisc) : '-'}</td>
-      <td class="r">${money(item.taxableAmount)}</td>
-      <td class="r">${qty(item.gstPercentage)}%</td>
-      <td class="r">${money(gstAmt)}</td>
       <td class="r b">${money(item.totalAmount)}</td>
     </tr>`;
-  }).join('');
-
-  const taxRows = rates.map((rate) => {
-    const r = byRate.get(rate);
-    if (isInter) return `<div class="row"><span>IGST @ ${qty(rate)}%</span><span>${money(r.igst)}</span></div>`;
-    return `<div class="row"><span>CGST @ ${qty(rate / 2)}%</span><span>${money(r.cgst)}</span></div>`
-      + `<div class="row"><span>SGST @ ${qty(rate / 2)}%</span><span>${money(r.sgst)}</span></div>`;
   }).join('');
 
   const logoHtml = logoSrc
@@ -207,8 +206,8 @@ export function buildQuotationPrintHtml(q) {
 <table class="items">
   <thead><tr>
     <th style="width:4%">S.No</th><th style="width:9%">Product Code</th><th>Product Name / Description</th><th style="width:7%">HSN</th>
-    <th style="width:6%">Qty</th><th style="width:5%">Unit</th><th style="width:8%">Rate</th><th style="width:7%">Disc.</th>
-    <th style="width:10%">Taxable Value</th><th style="width:5%">GST %</th><th style="width:8%">GST Amt</th><th style="width:10%">Amount</th>
+    <th style="width:6%">Qty</th><th style="width:5%">Unit</th><th style="width:8%">Sq.ft</th><th style="width:9%">Rate</th>
+    <th style="width:8%">Rate / Sq.ft</th><th style="width:7%">Disc.</th><th style="width:11%">Amount</th>
   </tr></thead>
   <tbody>${rows}</tbody>
 </table>
@@ -220,10 +219,10 @@ export function buildQuotationPrintHtml(q) {
     ${company.bankName || company.bankAccountNumber ? `<div class="sec"><h4>Bank Details</h4><div class="small">${esc(joinParts([company.bankName, company.bankAccountNumber ? `A/c ${company.bankAccountNumber}` : '', company.bankIfsc ? `IFSC ${company.bankIfsc}` : '', company.bankBranch], ' | '))}</div></div>` : ''}
   </div>
   <div class="right"><div class="tot">
-    <div class="row"><span>Sub Total (Taxable)</span><span>${money(taxable)}</span></div>
+    ${totalSqft > 0 ? `<div class="row"><span>Total Area</span><span>${qty(Math.round(totalSqft * 100) / 100)} sq.ft</span></div>` : ''}
+    <div class="row"><span>Sub Total (incl. GST)</span><span>${money(itemsTotal)}</span></div>
     ${itemDiscountTotal > 0 ? `<div class="row"><span>Discount (already deducted)</span><span>${money(itemDiscountTotal)}</span></div>` : ''}
     ${charges.map(([label, amount]) => `<div class="row"><span>${label}</span><span>${money(amount)}</span></div>`).join('')}
-    ${taxRows}
     ${num(q.roundOff) !== 0 ? `<div class="row"><span>Round off</span><span>${money(q.roundOff)}</span></div>` : ''}
     <div class="row grand"><span>GRAND TOTAL</span><span>&#8377; ${money(q.grandTotal)}</span></div>
   </div></div>
