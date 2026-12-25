@@ -250,12 +250,10 @@ api.interceptors.response.use(
     // sees what went wrong, regardless of which page/modal they're on.
     // `silent: true` on a request opts out: background calls (GPS pings, polling) report
     // their state in the page itself instead of raising a toast every few seconds.
-    // A 403 on a read means the page or widget asked for data this role does not have.
-    // Pages load several things at once (dashboard cards, counters, dropdowns), so
-    // that should not pop "Access Denied" at someone who just signed in. The section
-    // simply stays empty. A 403 on a save/delete still shows, because the user clicked.
-    const isRead = ['get', 'head', 'options'].includes(String(config.method || 'get').toLowerCase());
-    if (config.silent || (status === 403 && isRead)) {
+    // No global "Access Denied" popup at all: background calls (price preview, counters,
+    // notifications, live updates) kept raising it for things the user never clicked.
+    // The error is still returned to the page, which shows its own message where it matters.
+    if (config.silent || status === 403) {
       // no toast
     } else if (error.code === 'ERR_NETWORK' || error.message === 'Network Error') {
       showGlobalError(0, 'Cannot reach the server. Check your internet connection and try again.', config.url);

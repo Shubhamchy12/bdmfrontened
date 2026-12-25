@@ -2,12 +2,12 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import {
-  Table, Button, Input, InputNumber, Select, Space, message, Tooltip, Collapse, DatePicker, Empty,
+  Table, Button, Input, InputNumber, Select, Space, message, Tooltip, DatePicker, Empty,
 } from 'antd';
 import {
   PlusOutlined, SearchOutlined, EyeOutlined, DeleteOutlined, ReloadOutlined,
   RiseOutlined, FallOutlined, FilterOutlined, ShoppingCartOutlined, CalendarOutlined,
-  WalletOutlined, ThunderboltOutlined, TrophyOutlined, InfoCircleOutlined, RightOutlined,
+  WalletOutlined, ThunderboltOutlined, TrophyOutlined,
 } from '@ant-design/icons';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from 'recharts';
 import salesService from '../../services/salesService.js';
@@ -15,6 +15,7 @@ import masterService from '../../services/masterService.js';
 import productService from '../../services/productService.js';
 import SalesOrderView from './SalesOrderView.jsx';
 import ModuleRecycleBin from '../../components/ModuleRecycleBin.jsx';
+import SentQuotationsList from '../../components/SentQuotationsList.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 
 const { RangePicker } = DatePicker;
@@ -65,35 +66,29 @@ const Pill = ({ meta, fallback }) => {
   );
 };
 
-// Headline number card: icon, value, and one line of context underneath.
-const KpiCard = ({ icon, label, value, note, accent, trend, onClick }) => (
+// One cell of the white key-numbers strip: soft icon, label, value, short note.
+const StripStat = ({ icon, label, value, note, color, trend, onClick }) => (
   <div
     role={onClick ? 'button' : undefined}
     tabIndex={onClick ? 0 : undefined}
     onClick={onClick}
     onKeyDown={onClick ? (event) => { if (event.key === 'Enter') onClick(); } : undefined}
-    className={`relative overflow-hidden rounded-2xl bg-white p-4 h-full transition ${onClick ? 'cursor-pointer hover:-translate-y-0.5 hover:shadow-md' : ''}`}
-    style={{ border: '1px solid #eef0f4', boxShadow: '0 2px 8px rgba(15, 43, 91, 0.06)' }}
+    className={`flex items-center gap-3 px-5 py-4 ${onClick ? 'cursor-pointer hover:bg-gray-50' : ''}`}
   >
-    <div className="absolute -right-6 -top-6 w-24 h-24 rounded-full" style={{ background: `${accent}12` }} />
-    <div className="relative flex items-start justify-between gap-3">
-      <div className="min-w-0">
-        <div className="text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</div>
-        <Tooltip title={typeof value === 'number' ? rupees(value) : undefined}>
-          <div className="mt-1 text-2xl font-extrabold leading-tight truncate" style={{ color: NAVY }}>
-            {typeof value === 'number' ? shortRupees(value) : value}
-          </div>
-        </Tooltip>
+    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-base" style={{ color, backgroundColor: `${color}14` }}>{icon}</span>
+    <div className="min-w-0">
+      <div className="truncate text-xs font-medium text-gray-500">{label}</div>
+      <Tooltip title={typeof value === 'number' ? rupees(value) : undefined}>
+        <div className="truncate text-xl font-bold text-gray-900">{typeof value === 'number' ? shortRupees(value) : value}</div>
+      </Tooltip>
+      <div className="flex items-center gap-1.5 truncate text-[11px] text-gray-400">
+        {trend !== null && trend !== undefined && (
+          <span className="inline-flex items-center gap-0.5 font-semibold" style={{ color: trend >= 0 ? '#16a34a' : '#dc2626' }}>
+            {trend >= 0 ? <RiseOutlined /> : <FallOutlined />}{Math.abs(trend)}%
+          </span>
+        )}
+        <span className="truncate">{note}</span>
       </div>
-      <span className="flex shrink-0 items-center justify-center rounded-xl text-white" style={{ width: 40, height: 40, background: accent, fontSize: 18, boxShadow: `0 6px 14px ${accent}55` }}>{icon}</span>
-    </div>
-    <div className="relative mt-2 flex items-center gap-2 text-xs text-gray-500 min-h-[18px]">
-      {trend !== null && trend !== undefined && (
-        <span className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 font-semibold" style={{ color: trend >= 0 ? '#16a34a' : '#dc2626', background: trend >= 0 ? '#16a34a14' : '#dc262614' }}>
-          {trend >= 0 ? <RiseOutlined /> : <FallOutlined />} {Math.abs(trend)}%
-        </span>
-      )}
-      <span className="truncate">{note}</span>
     </div>
   </div>
 );
@@ -136,7 +131,7 @@ const compactParams = params => Object.fromEntries(
   Object.entries(params).filter(([, value]) => value !== undefined && value !== null && value !== '')
 );
 
-const SalesOrderDashboard = () => {
+const SalesOrdersPane = () => {
   const navigate = useNavigate();
   const { hasPermission, user, activeBranchId } = useAuth();
   const [orders, setOrders] = useState([]);
@@ -151,6 +146,7 @@ const SalesOrderDashboard = () => {
   const [viewOrderId, setViewOrderId] = useState(null);
   const [viewOrderBranch, setViewOrderBranch] = useState(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [showCharts, setShowCharts] = useState(false);
   const [refreshSequence, setRefreshSequence] = useState(0);
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookups, setLookups] = useState({ branches: [], dealerTypes: [], categories: [], regions: [], salesExecutives: [] });
@@ -371,7 +367,7 @@ const SalesOrderDashboard = () => {
         const name = record.dealerName || record.customerName || '—';
         return (
           <div className="flex items-center gap-2 min-w-0">
-            <span className="flex shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ width: 30, height: 30, background: `linear-gradient(135deg, ${BRAND}, #fb923c)` }}>
+            <span className="flex shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-slate-600" style={{ width: 30, height: 30 }}>
               {String(name).trim().charAt(0).toUpperCase() || '?'}
             </span>
             <div className="min-w-0">
@@ -435,112 +431,35 @@ const SalesOrderDashboard = () => {
 
   return (
     <div>
-      {/* 1 — Header */}
-      <div className="rounded-2xl mb-4 px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-3" style={{ background: '#f1f5f9', border: '1px solid #e2e8f0', borderLeft: `4px solid ${BRAND}` }}>
-        <div>
-          <div className="text-xs uppercase tracking-widest font-semibold" style={{ color: BRAND }}>Sales</div>
-          <h1 className="text-2xl font-extrabold mt-0.5 mb-0" style={{ color: NAVY }}>Sales Order Dashboard</h1>
-          <p className="text-xs text-gray-500 mt-1 mb-0 flex items-center gap-1.5">
-            <CalendarOutlined /> {dayjs().format('dddd, DD MMM YYYY')}
-            <span className="text-gray-300">·</span>
-            <InfoCircleOutlined /> Every sales order is converted from an approved quotation
-          </p>
-        </div>
-        <Space wrap>
-          <Button icon={<ReloadOutlined />} onClick={refresh} loading={loading}>Refresh</Button>
-          <ModuleRecycleBin module="sales_order" title="Deleted Sales Orders" onRestore={refresh} />
-          {hasPermission('quotation.management') && (
-            <Button type="primary" icon={<PlusOutlined />} size="large" style={{ background: BRAND, borderColor: BRAND }} onClick={() => navigate('/sales-purchase/quotation-manager')}>
-              New Quotation
-            </Button>
-          )}
-        </Space>
-      </div>
-
-      {/* 2 — Headline numbers */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
-        <KpiCard icon={<ThunderboltOutlined />} label="Today's Sales" value={stats.todaySales || 0} accent={BRAND} note={`${INR.format(stats.todayCount || 0)} order${stats.todayCount === 1 ? '' : 's'} today`} />
-        <KpiCard icon={<RiseOutlined />} label="This Month" value={stats.monthSales || 0} accent={NAVY} trend={stats.monthGrowth} note={stats.monthGrowth === null || stats.monthGrowth === undefined ? `${INR.format(stats.monthCount || 0)} orders · no last-month figure` : `vs ${shortRupees(stats.previousMonthSales)} last month`} />
-        <KpiCard icon={<ShoppingCartOutlined />} label="Avg Order Value" value={stats.averageOrderValue || 0} accent="#0891b2" note={`${INR.format(stats.monthCount || 0)} orders this month`} />
-        <KpiCard
+      {/* Key numbers: one clean white strip. */}
+      <div className="mb-2 grid grid-cols-2 divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm lg:grid-cols-5 lg:divide-x">
+        <StripStat icon={<ShoppingCartOutlined />} label="Total Orders" value={INR.format(stats.total || 0)} color="#475569" note="All statuses" />
+        <StripStat icon={<ThunderboltOutlined />} label="Today's Sales" value={stats.todaySales || 0} color={BRAND} note={`${INR.format(stats.todayCount || 0)} order${stats.todayCount === 1 ? '' : 's'} today`} />
+        <StripStat icon={<RiseOutlined />} label="This Month" value={stats.monthSales || 0} color="#2563eb" trend={stats.monthGrowth} note={stats.monthGrowth === null || stats.monthGrowth === undefined ? `${INR.format(stats.monthCount || 0)} orders` : `vs ${shortRupees(stats.previousMonthSales)} last month`} />
+        <StripStat icon={<CalendarOutlined />} label="Avg Order Value" value={stats.averageOrderValue || 0} color="#0891b2" note={`${INR.format(stats.monthCount || 0)} orders this month`} />
+        <StripStat
           icon={<WalletOutlined />}
           label="Payment Due"
           value={stats.paymentDue || 0}
-          accent={stats.paymentOverdue > 0 ? '#dc2626' : '#16a34a'}
-          note={stats.paymentOverdue > 0 ? `${shortRupees(stats.paymentOverdue)} overdue · ${INR.format(stats.paymentDueCount || 0)} orders` : `${INR.format(stats.paymentDueCount || 0)} orders awaiting payment`}
+          color={stats.paymentOverdue > 0 ? '#dc2626' : '#16a34a'}
+          note={stats.paymentOverdue > 0 ? `${shortRupees(stats.paymentOverdue)} overdue` : `${INR.format(stats.paymentDueCount || 0)} orders pending`}
           onClick={() => updateFilters({ paymentStatus: stats.paymentOverdue > 0 ? 'overdue' : 'pending' })}
         />
       </div>
-
-      {/* 3 — Order journey: click a step to list those orders */}
-      <div className="rounded-2xl bg-white p-4 mb-4" style={{ border: '1px solid #eef0f4', boxShadow: '0 2px 8px rgba(15, 43, 91, 0.06)' }}>
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div>
-            <div className="text-sm font-bold" style={{ color: NAVY }}>Order journey</div>
-            <div className="text-[11px] text-gray-400">{INR.format(stats.total || 0)} orders in total · click a step to see its orders</div>
-          </div>
-          <button
-            type="button"
-            onClick={() => pickStatus('all')}
-            className="rounded-full px-3 py-1 text-xs font-semibold border transition"
-            style={statusFilter === 'all' ? { background: NAVY, color: '#fff', borderColor: NAVY } : { background: '#fff', color: NAVY, borderColor: '#e2e8f0' }}
-          >
-            All orders · {INR.format(stats.total || 0)}
-          </button>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
-          {JOURNEY.map((key, index) => {
-            const meta = STATUS_META[key];
-            const count = statusCount(key);
-            const active = statusFilter === key;
-            const share = journeyTotal ? Math.round((count / journeyTotal) * 100) : 0;
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => pickStatus(key)}
-                className="relative text-left rounded-xl p-3 transition hover:-translate-y-0.5"
-                style={{
-                  background: active ? meta.color : `${meta.color}0d`,
-                  border: `1px solid ${active ? meta.color : `${meta.color}33`}`,
-                  color: active ? '#fff' : meta.color,
-                }}
-              >
-                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wide opacity-80">
-                  <span>Step {index + 1}</span>
-                  {index < JOURNEY.length - 1 && <RightOutlined style={{ fontSize: 9 }} />}
-                </div>
-                <div className="mt-1 text-2xl font-extrabold leading-none">{INR.format(count)}</div>
-                <div className="mt-1 text-xs font-semibold truncate">{meta.label}</div>
-                <div className="mt-2 h-1 rounded-full overflow-hidden" style={{ background: active ? 'rgba(255,255,255,0.35)' : `${meta.color}22` }}>
-                  <div className="h-full rounded-full" style={{ width: `${share}%`, background: active ? '#fff' : meta.color }} />
-                </div>
-              </button>
-            );
-          })}
-        </div>
-        <div className="flex flex-wrap gap-2 mt-3">
-          {['cancelled', 'expired'].map(key => {
-            const meta = STATUS_META[key];
-            const active = statusFilter === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => pickStatus(key)}
-                className="rounded-full px-3 py-1 text-xs font-semibold border transition"
-                style={active ? { background: meta.color, color: '#fff', borderColor: meta.color } : { background: `${meta.color}0d`, color: meta.color, borderColor: `${meta.color}33` }}
-              >
-                {meta.label} · {INR.format(statusCount(key))}
-              </button>
-            );
-          })}
-        </div>
+      <div className="mb-4">
+        <button
+          type="button"
+          onClick={() => setShowCharts(value => !value)}
+          className="cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-[#FF5F03] hover:underline"
+        >
+          {showCharts ? 'Hide charts ▲' : 'Last 7 days & top dealers ▼'}
+        </button>
       </div>
 
-      {/* 4 — Last 7 days and top dealers */}
+      {/* Last 7 days and top dealers, shown on demand. */}
+      {showCharts && (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 mb-4">
-        <div className="lg:col-span-2 rounded-2xl bg-white p-4" style={{ border: '1px solid #eef0f4', boxShadow: '0 2px 8px rgba(15, 43, 91, 0.06)' }}>
+        <div className="lg:col-span-2 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between mb-2">
             <div>
               <div className="text-sm font-bold" style={{ color: NAVY }}>Last 7 days</div>
@@ -569,9 +488,9 @@ const SalesOrderDashboard = () => {
           </div>
         </div>
 
-        <div className="rounded-2xl bg-white p-4" style={{ border: '1px solid #eef0f4', boxShadow: '0 2px 8px rgba(15, 43, 91, 0.06)' }}>
+        <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
           <div className="flex items-center gap-2 mb-3">
-            <span className="flex items-center justify-center rounded-lg text-white" style={{ width: 26, height: 26, background: '#f59e0b' }}><TrophyOutlined /></span>
+            <span className="grid place-items-center rounded-lg bg-amber-50 text-amber-500" style={{ width: 28, height: 28 }}><TrophyOutlined /></span>
             <div>
               <div className="text-sm font-bold" style={{ color: NAVY }}>Top dealers</div>
               <div className="text-[11px] text-gray-400">This month, by order value</div>
@@ -599,9 +518,60 @@ const SalesOrderDashboard = () => {
           )}
         </div>
       </div>
+      )}
 
-      {/* 5 — Find orders */}
-      <div className="bg-white rounded-2xl p-3 mb-3" style={{ border: '1px solid #eef0f4' }}>
+      {/* Quotations the customer accepted, shown right on the page (no tab to find). */}
+      {(hasPermission('quotation.management') || hasPermission('finance.management')) && (
+        <div className="mb-4 overflow-hidden rounded-xl border border-green-200 bg-white shadow-sm">
+          <div className="flex items-center gap-2 border-b border-green-100 bg-green-50 px-4 py-2.5">
+            <span className="inline-block h-2 w-2 rounded-full bg-green-500" />
+            <span className="text-sm font-semibold text-gray-900">Accepted Quotations</span>
+            <span className="text-xs text-gray-500">Customer ne accept kiya · Sales Order banana baaki</span>
+          </div>
+          <div className="p-3">
+            <SentQuotationsList allowConvert />
+          </div>
+        </div>
+      )}
+
+      {/* Orders: status chips, filters and table in one card. */}
+      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4">
+          <div className="text-base font-semibold text-gray-900">
+            {statusFilter === 'all' ? 'All orders' : `${STATUS_META[statusFilter]?.label || statusFilter} orders`}
+            <span className="ml-2 text-xs font-normal text-gray-400">{INR.format(pagination.total || 0)} found · click a row to open</span>
+          </div>
+          <Space wrap>
+            <Button icon={<ReloadOutlined />} onClick={refresh} loading={loading}>Refresh</Button>
+            <ModuleRecycleBin module="sales_order" title="Deleted Sales Orders" onRestore={refresh} />
+          </Space>
+        </div>
+
+        {/* Status filter chips, in order-flow sequence. */}
+        <div className="flex flex-wrap gap-2 px-4 pt-3">
+          {['all', ...JOURNEY, 'cancelled', 'expired'].map(key => {
+            const meta = key === 'all' ? { label: 'All', color: NAVY } : STATUS_META[key];
+            const count = key === 'all' ? stats.total || 0 : statusCount(key);
+            const active = statusFilter === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => pickStatus(key)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition"
+                style={active
+                  ? { background: NAVY, color: '#fff', borderColor: NAVY }
+                  : { background: '#fff', color: '#374151', borderColor: '#e5e7eb' }}
+              >
+                {key !== 'all' && <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: active ? '#fff' : meta.color }} />}
+                {meta.label}
+                <span className={`rounded-full px-1.5 text-[11px] font-semibold ${active ? 'bg-white/20' : 'bg-gray-100 text-gray-500'}`}>{INR.format(count)}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="px-4 py-3" style={{ borderBottom: '1px solid #f1f5f9' }}>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(220px,1.5fr)_minmax(150px,0.7fr)_minmax(260px,1fr)_auto] gap-3">
           <Input placeholder="Search order #, dealer..." prefix={<SearchOutlined className="text-gray-400" />} value={searchInput} onChange={event => setSearchInput(event.target.value)} allowClear />
           <Select placeholder="Payment status" options={selectOptions(Object.keys(PAYMENT_COLORS))} value={filters.paymentStatus} onChange={value => updateFilters({ paymentStatus: value })} allowClear />
@@ -611,17 +581,7 @@ const SalesOrderDashboard = () => {
             <Button onClick={clearFilters} disabled={!activeFilterCount}>Clear Filters</Button>
           </Space>
         </div>
-        <Collapse ghost className="mt-2" activeKey={advancedOpen ? ['advanced'] : []} onChange={keys => setAdvancedOpen(keys.includes('advanced'))} items={[{ key: 'advanced', label: 'Advanced server filters', children: advancedFilters }]} />
-      </div>
-
-      {/* 6 — Orders */}
-      <div className="bg-white rounded-2xl overflow-hidden" style={{ border: '1px solid #eef0f4', boxShadow: '0 2px 8px rgba(15, 43, 91, 0.06)' }}>
-        <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: '1px solid #f1f5f9' }}>
-          <div className="text-sm font-bold" style={{ color: NAVY }}>
-            {statusFilter === 'all' ? 'All orders' : `${STATUS_META[statusFilter]?.label || statusFilter} orders`}
-            <span className="ml-2 text-xs font-normal text-gray-400">{INR.format(pagination.total || 0)} found · click a row to open</span>
-          </div>
-          {statusFilter !== 'all' && <Button size="small" type="link" onClick={() => pickStatus('all')}>Show all</Button>}
+        {advancedOpen && <div className="mt-3 rounded-lg bg-gray-50 p-3">{advancedFilters}</div>}
         </div>
         <Table
           columns={columns}
@@ -657,6 +617,32 @@ const SalesOrderDashboard = () => {
         }}
         onStatusChange={refresh}
       />}
+    </div>
+  );
+};
+
+const SalesOrderDashboard = () => {
+  const { hasPermission } = useAuth();
+  const navigate = useNavigate();
+  const canQuote = hasPermission('quotation.management');
+  return (
+    <div>
+      {/* Plain white header: dark title, orange icon accent, normal buttons. */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-5 py-4 shadow-sm">
+        <div className="flex items-center gap-3">
+          <span className="grid h-11 w-11 place-items-center rounded-xl bg-orange-50 text-xl text-[#FF5F03]"><ShoppingCartOutlined /></span>
+          <div>
+            <h1 className="m-0 text-xl font-bold text-gray-900">Sales Orders</h1>
+            <p className="m-0 mt-0.5 text-sm text-gray-500">Every sales order is converted from an accepted quotation.</p>
+          </div>
+        </div>
+        {canQuote && (
+          <Button type="primary" icon={<PlusOutlined />} style={{ background: BRAND, borderColor: BRAND }} onClick={() => navigate('/sales-purchase/quotation-manager')}>
+            New Quotation
+          </Button>
+        )}
+      </div>
+      <SalesOrdersPane />
     </div>
   );
 };

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Table, Button, Input, Tag, message, Row, Col, Card, Tabs, Divider, Modal, Empty, Spin } from 'antd';
 import {
   UserOutlined, ShoppingOutlined, CreditCardOutlined, WarningOutlined, DollarOutlined, TeamOutlined,
-  EyeOutlined, SearchOutlined, ClockCircleOutlined, AppstoreOutlined, CloseCircleOutlined,
+  FileTextOutlined, ExclamationCircleOutlined, EyeOutlined, SearchOutlined, ClockCircleOutlined, AppstoreOutlined, CloseCircleOutlined,
 } from '@ant-design/icons';
 import crmService from '../../services/crmService.js';
 import salesService from '../../services/salesService.js';
@@ -26,6 +26,7 @@ const Customer360 = () => {
   const [viewOrderId, setViewOrderId] = useState(null);
   const [viewPayment, setViewPayment] = useState(null);
   const [viewComplaint, setViewComplaint] = useState(null);
+  const [viewInvoice, setViewInvoice] = useState(null);
 
   const isValid = /^\d{10}$/.test(mobile);
 
@@ -88,10 +89,29 @@ const Customer360 = () => {
     { title: 'Product', key: 'product',
       render: (_, r) => (<div><div className="text-sm font-medium">{r.productName || '—'}</div><div className="text-xs text-gray-400">{r.productCode}</div></div>) },
     { title: 'Quantity', key: 'qty', width: 120, align: 'right', render: (_, r) => `${qty(r.totalQuantity)} ${r.unit || ''}` },
+    { title: 'Billed Qty', key: 'billed', width: 120, align: 'right',
+      render: (_, r) => (r.billedQuantity ? `${qty(r.billedQuantity)} ${r.unit || ''}` : '—') },
     { title: 'Orders', dataIndex: 'orderCount', width: 80, align: 'right' },
     { title: 'Amount', dataIndex: 'totalAmount', width: 120, align: 'right',
       render: v => <span className="font-semibold text-sm">{money(v)}</span> },
     { title: 'Last Purchased', dataIndex: 'lastPurchasedAt', width: 120, render: v => <span className="text-xs">{fmtDate(v)}</span> },
+  ];
+
+  const invoiceColumns = [
+    { title: 'Invoice #', dataIndex: 'invoiceNumber', width: 130,
+      render: v => <span className="font-mono text-xs text-blue-600 font-medium">{v}</span> },
+    { title: 'Date', dataIndex: 'invoiceDate', width: 95, render: v => <span className="text-xs">{fmtDate(v)}</span> },
+    { title: 'Due Date', dataIndex: 'dueDate', width: 95, render: v => <span className="text-xs">{fmtDate(v)}</span> },
+    { title: 'Order #', dataIndex: 'orderNumber', width: 110, render: v => <span className="font-mono text-xs">{v || '—'}</span> },
+    { title: 'Amount', dataIndex: 'grandTotal', width: 110, align: 'right', render: v => <span className="font-semibold text-sm">{money(v)}</span> },
+    { title: 'Paid', dataIndex: 'paidAmount', width: 105, align: 'right', render: v => <span className="text-sm text-green-700">{money(v)}</span> },
+    { title: 'Due', dataIndex: 'balanceAmount', width: 105, align: 'right',
+      render: v => <span className={`font-semibold text-sm ${v > 0 ? 'text-red-600' : ''}`}>{money(v)}</span> },
+    { title: 'Payment', dataIndex: 'paymentStatus', width: 90,
+      render: s => <Tag color={s === 'paid' ? 'green' : s === 'partial' ? 'blue' : 'orange'}>{s}</Tag> },
+    { title: 'Overdue', key: 'overdue', width: 130,
+      render: (_, r) => (r.overdue ? <Tag color="red">{r.daysOverdue} day{r.daysOverdue === 1 ? '' : 's'} overdue</Tag> : <span className="text-gray-300">—</span>) },
+    { title: 'Actions', width: 65, render: (_, record) => viewBtn(() => setViewInvoice(record)) },
   ];
 
   const orderColumns = [
@@ -134,6 +154,24 @@ const Customer360 = () => {
 
   const profile = details?.profile;
   const summary = details?.orderSummary || {};
+  const invSum = details?.invoiceSummary || {};
+  const invoiceList = details?.invoices || [];
+  const invoiceFooter = () => (
+    <Table.Summary fixed>
+      <Table.Summary.Row className="bg-gray-50 font-semibold">
+        <Table.Summary.Cell index={0} colSpan={4}>
+          Total ({invSum.count || 0} invoice{invSum.count === 1 ? '' : 's'}
+          {invSum.count > invoiceList.length ? `, showing latest ${invoiceList.length}` : ''})
+        </Table.Summary.Cell>
+        <Table.Summary.Cell index={1} align="right">{money(invSum.totalInvoiced)}</Table.Summary.Cell>
+        <Table.Summary.Cell index={2} align="right"><span className="text-green-700">{money(invSum.totalPaid)}</span></Table.Summary.Cell>
+        <Table.Summary.Cell index={3} align="right"><span className={invSum.totalDue > 0 ? 'text-red-600' : ''}>{money(invSum.totalDue)}</span></Table.Summary.Cell>
+        <Table.Summary.Cell index={4} colSpan={3}>
+          {invSum.overdueCount > 0 ? <span className="text-red-600 text-xs">{invSum.overdueCount} overdue · {money(invSum.overdueAmount)}</span> : null}
+        </Table.Summary.Cell>
+      </Table.Summary.Row>
+    </Table.Summary>
+  );
   const isDealer = details?.type === 'dealer';
 
   const table = (columns, data, x) => (
@@ -141,7 +179,27 @@ const Customer360 = () => {
       size="small" pagination={false} scroll={{ x }} />
   );
 
+  const quotationColumns = [
+    { title: 'Quotation #', dataIndex: 'quotationNumber', width: 190,
+      render: v => <span className="font-mono text-xs text-blue-600 font-medium">{v}</span> },
+    { title: 'Date', dataIndex: 'quotationDate', width: 95, render: v => <span className="text-xs">{fmtDate(v)}</span> },
+    { title: 'Items', dataIndex: 'itemCount', width: 60, align: 'center' },
+    { title: 'Amount', dataIndex: 'grandTotal', width: 110, align: 'right', render: v => <span className="font-semibold text-sm">{money(v)}</span> },
+    { title: 'Received', dataIndex: 'receivedAmount', width: 105, align: 'right', render: v => <span className="text-sm text-green-700">{money(v)}</span> },
+    { title: 'Balance', dataIndex: 'balanceAmount', width: 105, align: 'right',
+      render: v => <span className={`font-semibold text-sm ${v > 0 ? 'text-red-600' : ''}`}>{money(v)}</span> },
+    { title: 'Status', dataIndex: 'status', width: 120,
+      render: s => <Tag color={s === 'accepted' ? 'green' : s === 'converted' ? 'purple' : s === 'cancelled' || s === 'expired' ? 'red' : 'blue'}>{s?.replace(/_/g, ' ')}</Tag> },
+    { title: 'Prepared by', dataIndex: 'createdBy', width: 120, render: v => <span className="text-xs">{v || '—'}</span> },
+  ];
+  const quotationList = details?.quotations || [];
+
   const tabItems = details ? [
+    { key: 'quotations', label: <span><FileTextOutlined className="mr-1" />Quotations ({quotationList.length})</span>,
+      children: table(quotationColumns, quotationList, 900) },
+    { key: 'invoices', label: <span><FileTextOutlined className="mr-1" />Invoices ({invSum.count || 0})</span>,
+      children: <Table columns={invoiceColumns} dataSource={invoiceList} rowKey="_id" size="small" pagination={false}
+        scroll={{ x: 1000 }} summary={invoiceList.length ? invoiceFooter : undefined} /> },
     { key: 'items', label: <span><AppstoreOutlined className="mr-1" />Items Purchased ({details.itemsPurchased.length})</span>,
       children: table(itemColumns, details.itemsPurchased, 640) },
     { key: 'pending', label: <span><ClockCircleOutlined className="mr-1" />Pending Orders ({summary.pendingOrders || 0})</span>,
@@ -158,9 +216,14 @@ const Customer360 = () => {
     ['Total Orders', summary.totalOrders || 0, '#1890ff', ShoppingOutlined],
     ['Total Purchases', money(summary.totalAmount), '#722ed1', DollarOutlined],
     ['Total Paid', money(summary.totalPaid), '#52c41a', CreditCardOutlined],
+    ['Total Invoiced', money(invSum.totalInvoiced), '#13c2c2', FileTextOutlined],
     ['Balance Due', money(summary.balance), '#f5222d', DollarOutlined],
+    ['Amount Due', money(invSum.totalDue), invSum.totalDue > 0 ? '#f5222d' : '#8c8c8c', DollarOutlined],
+    ['Overdue', `${money(invSum.overdueAmount)}${invSum.overdueCount ? ` (${invSum.overdueCount})` : ''}`, invSum.overdueCount > 0 ? '#f5222d' : '#8c8c8c', ExclamationCircleOutlined],
     ['Pending Orders', `${summary.pendingOrders || 0}${summary.pendingOrders ? ` (${money(summary.pendingAmount)})` : ''}`, '#faad14', ClockCircleOutlined],
     ['Open Complaints', details.openComplaints || 0, '#fa8c16', WarningOutlined],
+    ['Quotations', `${quotationList.length}${quotationList.length ? ` (${money(quotationList.reduce((s, q) => s + (q.grandTotal || 0), 0))})` : ''}`, '#2f54eb', FileTextOutlined],
+    ['Quotation Balance', money(quotationList.filter(q => q.status === 'accepted').reduce((s, q) => s + (q.balanceAmount || 0), 0)), '#d4380d', DollarOutlined],
   ] : [];
 
   return (
@@ -239,7 +302,7 @@ const Customer360 = () => {
                   </div>
                   <div>
                     <div className="font-bold text-gray-800">{profile.name}</div>
-                    <div className="text-xs text-gray-400">{profile.code} <Tag className="ml-1" color={isDealer ? 'purple' : 'cyan'}>{details.type}</Tag></div>
+                    <div className="text-xs text-gray-400">{profile.code} <Tag className="ml-1" color={isDealer ? 'purple' : details.type === 'lead' ? 'orange' : 'cyan'}>{details.type === 'lead' ? 'lead / walk-in' : details.type}</Tag></div>
                   </div>
                 </div>
                 <Divider className="my-2" />
@@ -261,7 +324,7 @@ const Customer360 = () => {
             <Col span={16}>
               <Row gutter={[12, 12]}>
                 {stats.map(([label, val, color, Icon]) => (
-                  <Col key={label} span={8}>
+                  <Col key={label} xs={24} sm={12} xl={8}>
                     <Card size="small" style={{ borderColor: color + '30' }}>
                       <div className="flex items-center gap-2">
                         <Icon style={{ color, fontSize: 18 }} />
@@ -287,6 +350,27 @@ const Customer360 = () => {
       ) : null}
 
       {viewOrderId && <SalesOrderView orderId={viewOrderId} onClose={() => setViewOrderId(null)} />}
+      <Modal title={`Invoice ${viewInvoice?.invoiceNumber || ''}`} open={!!viewInvoice} onCancel={() => setViewInvoice(null)} width={760}
+        footer={<Button onClick={() => setViewInvoice(null)}>Close</Button>}>
+        {viewInvoice && <div className="space-y-3 mt-3 text-sm">
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-3 bg-gray-50 border rounded-lg p-4">
+            <div><div className="text-xs text-gray-400">Date</div><b>{fmtDate(viewInvoice.invoiceDate)}</b></div>
+            <div><div className="text-xs text-gray-400">Due Date</div><b>{fmtDate(viewInvoice.dueDate)}</b></div>
+            <div><div className="text-xs text-gray-400">Order #</div><b>{viewInvoice.orderNumber || '—'}</b></div>
+            <div><div className="text-xs text-gray-400">Amount</div><b>{money(viewInvoice.grandTotal)}</b></div>
+            <div><div className="text-xs text-gray-400">Paid</div><b className="text-green-700">{money(viewInvoice.paidAmount)}</b></div>
+            <div><div className="text-xs text-gray-400">Due</div><b className={viewInvoice.balanceAmount > 0 ? 'text-red-600' : ''}>{money(viewInvoice.balanceAmount)}</b>
+              {viewInvoice.overdue && <Tag color="red" className="ml-2">{viewInvoice.daysOverdue} days overdue</Tag>}</div>
+          </div>
+          <Table size="small" pagination={false} rowKey={(r, i) => `${r.productCode}-${i}`} dataSource={viewInvoice.items || []}
+            columns={[
+              { title: 'Product', key: 'p', render: (_, r) => (<div><div className="text-sm font-medium">{r.productName || '—'}</div><div className="text-xs text-gray-400">{r.productCode}</div></div>) },
+              { title: 'Qty', key: 'q', align: 'right', render: (_, r) => `${qty(r.quantity)} ${r.unit || ''}` },
+              { title: 'Rate', dataIndex: 'rate', align: 'right', render: v => money(v) },
+              { title: 'Amount', dataIndex: 'totalAmount', align: 'right', render: v => <span className="font-semibold">{money(v)}</span> },
+            ]} />
+        </div>}
+      </Modal>
       <PaymentDetailModal payment={viewPayment} onClose={() => setViewPayment(null)} />
       <Modal title={`Complaint ${viewComplaint?.complaintNumber || ''}`} open={!!viewComplaint} onCancel={() => setViewComplaint(null)} width={760} footer={<Button onClick={() => setViewComplaint(null)}>Close</Button>}>
         {viewComplaint && <div className="space-y-4 mt-3 text-sm">

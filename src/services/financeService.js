@@ -43,6 +43,9 @@ const financeService = {
 
   // Sales Executive customer receipts (Voucher Entry receipt flow)
   lookupReceiptDealer: (params) => api.get('/se-receipts/dealer-lookup', { params, silent: true }), // page shows not-found itself
+  // Payments against accepted quotations (Voucher Entry → Accepted Quotations)
+  lookupQuotationReceipt: (mobile) => api.get('/quotation-receipts/lookup', { params: { mobile }, silent: true }),
+  createQuotationReceipt: (data) => api.post('/quotation-receipts', data),
   getReceiptBankAccounts: () => api.get('/se-receipts/bank-accounts'),
   createSeReceipt: (data, idempotencyKey) => api.post('/se-receipts/receipts', data, {
     headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() },
@@ -62,6 +65,14 @@ const financeService = {
   verifyCashHandover: (id, otp) => api.post(`/cash-handovers/${id}/verify`, { otp }),
   rejectCashHandover: (id, reason) => api.post(`/cash-handovers/${id}/reject`, { reason }),
   cancelCashHandover: (id) => api.post(`/cash-handovers/${id}/cancel`),
+
+  // Product enquiries (Sales Executive -> accounts)
+  // silent: the quotation button shows its own "Already sent" for a 409.
+  createProductEnquiry: (data) => api.post('/product-enquiries', data, { silent: true }),
+  getMyProductEnquiries: () => api.get('/product-enquiries/mine'),
+  getProductEnquiries: (params) => api.get('/product-enquiries', { params }),
+  markProductEnquirySent: (id) => api.patch(`/product-enquiries/${id}/sent`),
+  closeProductEnquiry: (id) => api.patch(`/product-enquiries/${id}/close`),
 };
 
 export default financeService;

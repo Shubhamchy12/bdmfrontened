@@ -17,6 +17,7 @@
     "axios": "^1.13.2",
     "dayjs": "^1.11.13",
     "framer-motion": "^12.42.2",
+    "html2pdf.js": "^0.10.3",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.541.0",
     "react": "^19.1.1",

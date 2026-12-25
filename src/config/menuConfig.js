@@ -122,20 +122,9 @@ const menuConfig = {
         hasSubmenu: true,
         items: [
           { id: 'dealer-master', title: 'Dealer Master', icon: Users, path: '/masters/dealers', permission: 'dealer.master', excludeRoles: ['sales_executive', 'finance_manager'] },
-          {
-            // Targets dealers have set for their own app employees. Same gate as the
-            // API: the dedicated view permission, or dealer.master for anyone who can
-            // already open a dealer and see its staff.
-            id: 'dealer-employee-targets',
-            title: 'Employee Targets',
-            icon: Target,
-            path: '/masters/dealer-employee-targets',
-            permissions: ['dealer.employee.targets.view', 'dealer.master'],
-            excludeRoles: ['finance_manager'],
-          },
           { id: 'dealer-type', title: 'Dealer Type', icon: Users, path: '/masters/dealer-type', permission: 'dealer.type', excludeRoles: ['sales_executive', 'finance_manager'] },
           { id: 'dealer-category', title: 'Dealer Category', icon: Users, path: '/masters/dealer-category', permission: 'dealer.category', excludeRoles: ['sales_executive', 'finance_manager'] },
-          { id: 'customer-master', title: 'Customer Master', icon: Users, path: '/masters/customers', permissions: ['customer.master', 'customer.view'], roleGrants: { finance_manager: 'customer.view' } },
+          { id: 'customer-master', title: 'Customer Master', icon: Users, path: '/masters/customers', permissions: ['customer.master', 'customer.view'], roleGrants: { finance_manager: 'customer.view' }, excludeRoles: ['sales_executive'] },
           { id: 'supplier-master', title: 'Supplier Master', icon: Building2, path: '/masters/suppliers', permission: 'supplier.master', excludeRoles: ['sales_executive'] },
         ],
       },
@@ -335,7 +324,7 @@ const menuConfig = {
     icon: FileText,
     hasSubmenu: true,
     group: 'Finance',
-    modulePermissions: ['finance.management', 'receipt.entry', 'cash.handover', 'dealer.ledger', 'supplier.ledger', 'cheque.view', 'reconciliation', 'expense.category', 'wallet.manage'],
+    modulePermissions: ['finance.management', 'receipt.entry', 'cash.handover', 'dealer.ledger', 'supplier.ledger', 'cheque.view', 'reconciliation', 'expense.category', 'wallet.manage', 'product.enquiry.manage'],
     items: [
       {
         id: 'finance-books',
@@ -348,6 +337,7 @@ const menuConfig = {
           { id: 'voucher-entry', title: 'Voucher Entry', icon: Receipt, path: '/finance/voucher-entry', permissions: ['receipt.entry', 'finance.management'] },
           // Sales executives reach Cash Handover as a tab inside Voucher Entry instead.
           { id: 'cash-handover', title: 'Cash Handover', icon: Wallet, path: '/finance/cash-handover', permissions: ['cash.handover', 'finance.management'], excludeRoles: ['sales_executive'] },
+          { id: 'product-enquiries', title: 'Product Enquiries', icon: FileText, path: '/finance/product-enquiries', permissions: ['product.enquiry.manage', 'finance.management'], excludeRoles: ['sales_executive'] },
           { id: 'account-master', title: 'Account Master', icon: BookMarked, path: '/finance/account-master', permission: 'finance.management', excludeRoles: ['sales_executive', 'finance_manager'] },
           { id: 'dealer-ledger', title: 'Dealer Ledger', icon: Users2, path: '/finance/dealer-ledger', permission: 'dealer.ledger', excludeRoles: ['sales_executive'] },
           { id: 'supplier-ledger', title: 'Supplier Ledger', icon: Briefcase, path: '/finance/supplier-ledger', permission: 'supplier.ledger', excludeRoles: ['sales_executive'] },
@@ -399,15 +389,26 @@ const menuConfig = {
   // ───────────────────── People ─────────────────────
   myAccount: {
     id: 'my-account',
-    title: 'My Account',
+    title: 'My Profile',
     icon: CircleUserRound,
     hasSubmenu: true,
     group: 'People',
-    modulePermissions: ['self.service'],
+    modulePermissions: ['self.service', 'dealer.employee.targets.view', 'dealer.master'],
     items: [
       { id: 'my-profile', title: 'My Profile', icon: Users, path: '/me/profile', permission: 'self.service' },
       { id: 'my-attendance', title: 'My Attendance', icon: Calendar, path: '/me/attendance', permission: 'self.service' },
       { id: 'my-salary', title: 'My Salary', icon: Wallet, path: '/me/salary', permission: 'self.service' },
+      {
+        // Targets dealers have set for their own app employees. Same gate as the
+        // API: the dedicated view permission, or dealer.master for anyone who can
+        // already open a dealer and see its staff.
+        id: 'dealer-employee-targets',
+        title: 'Employee Targets',
+        icon: Target,
+        path: '/masters/dealer-employee-targets',
+        permissions: ['dealer.employee.targets.view', 'dealer.master'],
+        excludeRoles: ['finance_manager'],
+      },
     ],
   },
   // Customer reviews recorded by sales executives (earnings). Listed in the Sales group.

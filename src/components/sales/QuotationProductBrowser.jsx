@@ -1,11 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Empty, Input, Modal, Select, Spin, Tag, message } from 'antd';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Button, Empty, Input, Modal, Select, Spin, Tag, Tooltip, message } from 'antd';
 import {
-  CheckOutlined, CloseOutlined, FilterOutlined, ReloadOutlined, SearchOutlined,
-  ShoppingCartOutlined, TagsOutlined,
+  CheckOutlined, CloseOutlined, EyeOutlined, FilterOutlined, ReloadOutlined, SearchOutlined,
+  ShoppingCartOutlined,
 } from '@ant-design/icons';
 import salesService from '../../services/salesService.js';
 import { ProductImage } from '../ImageLightbox.jsx';
+import { packOf } from '../../utils/productPack.js';
+import { PM_TABLE_CSS } from '../products/productTableStyles.js';
+import { CheckCircle, Package, XCircle } from 'lucide-react';
+
+// Product Master's detail view, loaded only when someone opens it.
+const ProductDetailsDialog = lazy(() => import('../products/ProductDetailsDialog.jsx'));
 
 const money = (value) => `₹${Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const idOf = (value) => String(value?._id || value || '');
@@ -28,6 +34,7 @@ const QuotationProductBrowser = ({
   const [selected, setSelected] = useState([]);
   const [pagination, setPagination] = useState({ currentPage: 1, totalItems: 0, hasMore: false });
   const [loading, setLoading] = useState(false);
+  const [viewing, setViewing] = useState(null);
   const requestRef = useRef(0);
   const loadingRef = useRef(false);
   const scrollRef = useRef(null);
@@ -35,6 +42,12 @@ const QuotationProductBrowser = ({
   const alreadySelectedIds = useMemo(() => new Set(alreadySelected.map(idOf)), [alreadySelected]);
   const selectedIds = useMemo(() => new Set(selected.map((product) => idOf(product))), [selected]);
   const targetKey = useMemo(() => JSON.stringify(target || {}), [target]);
+  // The parent rebuilds `target` on every render (price previews, user refresh). Loading
+  // keyed on the object restarted the request each time and cancelled the previous one,
+  // so the list never finished loading. Read the latest target from a ref and reload
+  // only when its contents (targetKey) change.
+  const targetRef = useRef(target);
+  targetRef.current = target;
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300);
@@ -48,7 +61,7 @@ const QuotationProductBrowser = ({
     setLoading(true);
     try {
       const response = await salesService.getQuotationProducts({
-        ...target,
+        ...targetRef.current,
         page,
         limit: 50,
         search: debouncedSearch || undefined,
@@ -75,7 +88,7 @@ const QuotationProductBrowser = ({
         setLoading(false);
       }
     }
-  }, [open, target, debouncedSearch, filters, pricingDate]);
+  }, [open, targetKey, debouncedSearch, filters, pricingDate]);
 
   useEffect(() => {
     if (!open) return;
@@ -223,79 +236,163 @@ const QuotationProductBrowser = ({
           </div>
         </section>
 
-        <main ref={scrollRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <main ref={scrollRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-auto px-6 pb-5 pt-4">
           {!products.length && loading ? (
             <div className="grid h-full place-items-center"><Spin size="large" tip="Resolving branch stock and prices…" /></div>
           ) : !products.length ? (
             <div className="grid h-full place-items-center"><Empty description="No products match these filters" /></div>
           ) : (
-            <div className="grid grid-cols-1 gap-3 2xl:grid-cols-2">
-              {products.map((product) => {
-                const productId = idOf(product);
-                const stock = Number(product.stock?.availableQty ?? product.stockAvailable ?? 0);
-                const isSelected = selectedIds.has(productId);
-                const isAdded = alreadySelectedIds.has(productId);
-                const unavailable = stock <= 0;
-                return (
-                  <button
-                    type="button"
-                    key={productId}
-                    disabled={isAdded}
-                    onClick={() => toggleProduct(product)}
-                    className={`group relative w-full overflow-hidden rounded-2xl border bg-white p-4 text-left transition-all ${
-                      isSelected
-                        ? 'border-orange-500 ring-2 ring-orange-200 shadow-lg shadow-orange-100'
-                        : isAdded
-                          ? 'cursor-not-allowed border-emerald-200 bg-emerald-50/50 opacity-75'
-                          : unavailable
-                            ? 'border-amber-300 bg-amber-50/40 hover:-translate-y-0.5 hover:border-amber-400 hover:shadow-lg'
-                            : 'border-slate-200 hover:-translate-y-0.5 hover:border-orange-300 hover:shadow-lg'
-                    }`}
-                  >
-                    <div className="flex gap-4">
-                      <div className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-xl bg-slate-100">
-                        {product.images?.[0]
-                          ? <ProductImage src={product.images[0]} size="xl" className="h-20 w-20 border-0" />
-                          : <TagsOutlined className="text-2xl text-slate-300" />}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="truncate text-sm font-bold text-slate-900">{product.itemName}</div>
-                            <div className="mt-0.5 truncate text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                              {product.productCode || 'No code'} · {product.unit || 'Box'} · GST {product.gst || 0}%
-                            </div>
+            <div className="pm-compact pmq">
+              <style>{PM_TABLE_CSS}</style>
+              <style>{`
+                .pm-compact.pmq table { min-width: 1500px; width: 100%; }
+                .pm-compact.pmq thead th { line-height: 1.25; white-space: nowrap; }
+                .pm-compact.pmq tbody tr { cursor: pointer; }
+                .pm-compact.pmq tbody tr td { height: 36px; }
+                .pm-compact.pmq tbody tr.pmq-added { cursor: not-allowed; }
+                .pm-compact.pmq tbody tr.pmq-added td { background: #ECFDF5 !important; }
+                .pm-compact.pmq tbody tr.pmq-oos td { background: #FFFBEB !important; }
+                .pm-compact.pmq tbody tr.pmq-sel td { background: #FFF4EC !important; }
+                .pm-compact.pmq tbody tr:hover td { background: #FFF8F3 !important; }
+                .pm-compact.pmq tbody tr.pmq-added:hover td { background: #ECFDF5 !important; }
+                .pm-compact.pmq td .pmq-sub { font-size: 10.5px !important; font-weight: 600 !important; color: #475569 !important; display: block; line-height: 1.2; }
+                .pm-compact.pmq td .pmq-dash { color: #94A3B8 !important; font-weight: 400 !important; }
+                .pm-compact.pmq td .pmq-pick { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid #94A3B8; background: #fff; }
+                .pm-compact.pmq td .pmq-pick.on { border-color: #F97316; background: #F97316; }
+                .pm-compact.pmq td .pmq-pick.on .anticon { color: #fff !important; font-size: 10px !important; }
+                .pm-compact.pmq td .pmq-pick .anticon { color: transparent !important; font-size: 10px !important; }
+                .pm-compact.pmq td .ant-tag { font-size: 11.5px !important; }
+                .pm-compact.pmq td .pmq-box { width: 30px; height: 30px; margin: 0 auto; display: grid; place-items: center; overflow: hidden; border-radius: 4px; border: 1px solid #CBD5E1; background: #F8FAFC; }
+              `}</style>
+              <table>
+                <thead>
+                  <tr>
+                    <th style={{ width: 36 }} aria-label="Select" />
+                    <th>#</th>
+                    <th>Image</th>
+                    <th>Product<br />Code</th>
+                    <th>Product<br />Name</th>
+                    <th>Brand</th>
+                    <th>Category</th>
+                    <th>Uses</th>
+                    <th>Size</th>
+                    <th>Finish</th>
+                    <th>Unit</th>
+                    <th>GST<br />%</th>
+                    <th>MRP</th>
+                    <th>Status</th>
+                    <th>Selling<br />Rate</th>
+                    <th>Stock</th>
+                    <th>View</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {products.map((product, index) => {
+                    const productId = idOf(product);
+                    const stock = Number(product.stock?.availableQty ?? product.stockAvailable ?? 0);
+                    const isSelected = selectedIds.has(productId);
+                    const isAdded = alreadySelectedIds.has(productId);
+                    const unavailable = stock <= 0;
+                    const unitLabel = product.unit || 'unit';
+                    const { pcsPerBox: pcs, sqftPerBox: sqft } = packOf(product);
+                    // Rate per sq.ft / per piece = box rate ÷ SQFT / BOX or PCS / BOX (box-sold products).
+                    const boxSold = /box/i.test(String(product.unit || 'Box'));
+                    const rate = Number(product.effectiveRate) > 0 ? Number(product.effectiveRate) : 0;
+                    const perSqft = boxSold && sqft > 0 && rate > 0 ? rate / sqft : 0;
+                    const perPc = boxSold && pcs > 0 && rate > 0 ? rate / pcs : 0;
+                    const dash = <span className="pmq-dash">—</span>;
+                    const boxOr = (value) => (value ? <span className="pm-box">{value}</span> : dash);
+                    // Same compact size format as Product Master: 600x1200x9MM
+                    const sizeVal = product.tileSize
+                      ? String(product.tileSize).trim().replace(/\s+/g, '').replace(/[×xX*]/g, 'x').replace(/mm$/i, '').replace(/[^0-9x.]/gi, '').replace(/x+$/, '') + 'MM'
+                      : '';
+                    const gstValue = product.gst ?? product.gstPercentage ?? product.gst_percent;
+                    const mrpValue = Number(product.mrp) > 0 ? money(product.mrp).replace(/\.\d+$/, '') : '';
+                    const active = product.isActive !== false && product.is_active !== false;
+                    const rowTone = isSelected ? 'pmq-sel' : isAdded ? 'pmq-added' : unavailable ? 'pmq-oos' : '';
+                    return (
+                      <tr
+                        key={productId}
+                        aria-disabled={isAdded}
+                        aria-selected={isSelected}
+                        tabIndex={isAdded ? -1 : 0}
+                        onClick={() => { if (!isAdded) toggleProduct(product); }}
+                        onKeyDown={(event) => {
+                          if (!isAdded && (event.key === 'Enter' || event.key === ' ')) {
+                            event.preventDefault();
+                            toggleProduct(product);
+                          }
+                        }}
+                        className={rowTone}
+                        style={{ height: 36 }}
+                      >
+                        <td>
+                          <span className={`pmq-pick ${isSelected ? 'on' : ''}`}><CheckOutlined /></span>
+                        </td>
+                        <td><span className="pm-idx">{index + 1}</span></td>
+                        <td>
+                          <div className="pmq-box">
+                            {product.images?.[0]
+                              ? <ProductImage src={product.images[0]} size="sm" className="h-[30px] w-[30px] border-0" />
+                              : <Package size={14} style={{ color: '#94A3B8' }} />}
                           </div>
-                          <div className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border ${isSelected ? 'border-orange-500 bg-orange-500 text-white' : 'border-slate-300 bg-white text-transparent'}`}>
-                            <CheckOutlined className="text-xs" />
+                        </td>
+                        <td><span className="pm-code">{product.productCode || '—'}</span></td>
+                        <td><span className="pm-name" title={product.itemName}>{product.itemName || '—'}</span></td>
+                        <td>{boxOr(product.brand?.name)}</td>
+                        <td>{boxOr(product.category?.name)}</td>
+                        <td>{boxOr(product.subcategory?.name)}</td>
+                        <td>
+                          {sizeVal
+                            ? <span className="pm-box pm-size">{sizeVal.split('x').map((part, pi, arr) => (
+                              <span key={pi}>{part}{pi < arr.length - 1 && <span className="pm-x">x</span>}</span>
+                            ))}</span>
+                            : dash}
+                        </td>
+                        <td>{boxOr(product.finish)}</td>
+                        <td>{boxOr(product.unit)}</td>
+                        <td>{boxOr(gstValue != null && gstValue !== '' ? `${gstValue}%` : '')}</td>
+                        <td>{mrpValue ? <span className="pm-box">{mrpValue}</span> : dash}</td>
+                        <td>
+                          <span className={`pm-status ${active ? 'on' : 'off'}`}>
+                            {active ? <CheckCircle size={11} /> : <XCircle size={11} />}
+                            {active ? 'Active' : 'Inactive'}
+                          </span>
+                        </td>
+                        <td>
+                          <div title={`${product.sourceName || product.source || 'Product tier'}${product.fallbackApplied ? ' · fallback applied' : ''}`}>
+                            {money(product.effectiveRate)} <span className="pmq-sub" style={{ display: 'inline' }}>/ {unitLabel}</span>
                           </div>
-                        </div>
-                        <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
-                          <div>
-                            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Resolved selling rate</div>
-                            <div className="text-lg font-extrabold text-orange-600">{money(product.effectiveRate)} <span className="text-[10px] font-normal text-slate-400">/ {product.unit || 'unit'}</span></div>
-                            <div className="max-w-72 truncate text-[10px] text-slate-500">{product.sourceName || product.source || 'Product tier'}{product.fallbackApplied ? ' · fallback applied' : ''}</div>
-                          </div>
-                          <div className="text-right">
-                            <Tag color={unavailable ? 'volcano' : stock <= 10 ? 'gold' : 'green'} className="m-0 font-semibold">
-                              {unavailable ? 'No Stock' : `${stock.toLocaleString('en-IN')} ${product.stock?.displayUnit || product.unit || 'units'} available`}
-                            </Tag>
-                            <div className="mt-1 text-[10px] text-slate-400">Branch-wide snapshot</div>
-                          </div>
-                        </div>
-                        <div className="mt-3 flex flex-wrap gap-1.5 text-[10px] text-slate-500">
-                          {[product.brand?.name, product.category?.name, product.subcategory?.name, product.tileSize, product.finish, product.colour]
-                            .filter(Boolean).map((value) => <span key={value} className="rounded-md bg-slate-100 px-2 py-1">{value}</span>)}
-                          {product.sqftPerBox ? <span className="rounded-md bg-emerald-50 text-emerald-700 px-2 py-1 font-semibold">{product.sqftPerBox} sqft/box</span> : null}
-                        </div>
-                      </div>
-                    </div>
-                    {isAdded && <div className="absolute right-4 top-4 rounded-full bg-emerald-600 px-2.5 py-1 text-[10px] font-bold text-white">Already in quotation</div>}
-                    {!isAdded && unavailable && isSelected && <div className="absolute right-4 top-4 rounded-full bg-amber-500 px-2.5 py-1 text-[10px] font-bold text-white">Pre-order</div>}
-                    {!isAdded && unavailable && !isSelected && <div className="absolute left-4 top-4 rounded-full bg-amber-100 border border-amber-300 px-2.5 py-1 text-[10px] font-semibold text-amber-700">Pre-order available</div>}
-                  </button>
-                );
-              })}
+                          {perSqft > 0 && <span className="pmq-sub">{money(perSqft)} / sqft</span>}
+                          {perPc > 0 && <span className="pmq-sub">{money(perPc)} / pc</span>}
+                        </td>
+                        <td>
+                          {isAdded
+                            ? <Tag color="green" className="m-0 font-semibold">Already in quotation</Tag>
+                            : (
+                              <Tag color={unavailable ? 'volcano' : stock <= 10 ? 'gold' : 'green'} className="m-0 font-semibold">
+                                {unavailable ? 'No Stock' : `${stock.toLocaleString('en-IN')} ${product.stock?.displayUnit || product.unit || 'units'}`}
+                              </Tag>
+                            )}
+                        </td>
+                        <td>
+                          <Tooltip title="View product details">
+                            <Button
+                              type="text"
+                              size="small"
+                              icon={<EyeOutlined />}
+                              aria-label={`View ${product.itemName || 'product'}`}
+                              // Opening the view must not select or deselect the row.
+                              onClick={(event) => { event.stopPropagation(); setViewing(product); }}
+                              onKeyDown={(event) => event.stopPropagation()}
+                            />
+                          </Tooltip>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
           {products.length > 0 && (
@@ -326,6 +423,11 @@ const QuotationProductBrowser = ({
           </div>
         </footer>
       </div>
+      {viewing && open && (
+        <Suspense fallback={null}>
+          <ProductDetailsDialog product={viewing} onClose={() => setViewing(null)} />
+        </Suspense>
+      )}
     </Modal>
   );
 };

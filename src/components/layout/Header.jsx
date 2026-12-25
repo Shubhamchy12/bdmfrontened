@@ -101,17 +101,24 @@ const Header = ({ onMenuToggle }) => {
       </div>
 
       {/* Active business branch */}
-      <div className="flex-1 flex justify-center items-center gap-3 px-3">
+      <div className="flex-1 flex justify-center items-center gap-6 px-3">
+        {/* Company and branch as two separate labelled chips. */}
         {companyLocked && (
-          <div className="flex items-center gap-2 text-sm text-gray-700 max-w-sm min-w-0" title="Company assigned to you in User Management">
-            <Briefcase size={17} className="shrink-0 text-[#FF5F03]" />
-            <span className="truncate font-medium">{companies[0].tradeName || companies[0].legalName}</span>
+          <div className="flex items-center gap-2.5 rounded-xl border border-orange-200 bg-orange-50 px-4 py-1.5 max-w-sm min-w-0 shadow-sm" title="Company assigned to you in User Management">
+            <div className="flex shrink-0 flex-col items-center leading-none">
+              <span className="grid h-6 w-6 place-items-center rounded-md bg-white text-[#FF5F03] shadow-sm"><Briefcase size={14} /></span>
+              <span className="mt-0.5 text-[9px] font-semibold uppercase tracking-wide text-[#FF5F03]">Company</span>
+            </div>
+            <div className="min-w-0 truncate text-sm font-semibold text-gray-800">{companies[0].tradeName || companies[0].legalName}</div>
           </div>
         )}
         {!companyLocked && companies.length > 0 && (
           // A div, not a label: a label would forward clicks and close the multi-select.
           <div className="flex items-center gap-2 text-sm text-gray-600 max-w-sm w-full">
-            <Briefcase size={17} className="shrink-0 text-[#FF5F03]" />
+            <div className="flex shrink-0 flex-col items-center leading-none">
+              <Briefcase size={16} className="text-[#FF5F03]" />
+              <span className="mt-0.5 text-[9px] font-semibold uppercase tracking-wide text-[#FF5F03]">Company</span>
+            </div>
             <Select
               mode="multiple"
               aria-label="Active companies"
@@ -129,17 +136,25 @@ const Header = ({ onMenuToggle }) => {
             />
           </div>
         )}
+        {companyLocked && branchLocked && <span className="mx-3 h-9 w-0.5 shrink-0 rounded-full bg-gray-300" aria-hidden="true" />}
         {branchLocked ? (
-          <div className="flex items-center gap-2 text-sm text-gray-700 max-w-sm min-w-0" title="Branch assigned to you in User Management">
-            <Building2 size={17} className="shrink-0 text-[#FF5F03]" />
-            <span className="truncate font-medium">
-              {branches[0].branchCode ? `${branches[0].branchCode} — ` : ''}{branches[0].name}
-            </span>
+          <div className="flex items-center gap-2.5 rounded-xl border border-blue-200 bg-blue-50 px-4 py-1.5 max-w-sm min-w-0 shadow-sm" title="Branch assigned to you in User Management">
+            <div className="flex shrink-0 flex-col items-center leading-none">
+              <span className="grid h-6 w-6 place-items-center rounded-md bg-white text-blue-600 shadow-sm"><Building2 size={14} /></span>
+              <span className="mt-0.5 text-[9px] font-semibold uppercase tracking-wide text-blue-500">Branch</span>
+            </div>
+            <div className="min-w-0 truncate text-sm font-semibold text-gray-800">
+              {branches[0].name}
+              {branches[0].branchCode ? <span className="ml-1.5 rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-blue-600">{branches[0].branchCode}</span> : null}
+            </div>
           </div>
         ) : branches.length > 0 ? (
           <div className="flex flex-col max-w-sm w-full">
             <div className="flex items-center gap-2 text-sm text-gray-600">
-              <Building2 size={17} className="shrink-0 text-[#FF5F03]" />
+              <div className="flex shrink-0 flex-col items-center leading-none">
+                <Building2 size={16} className="text-blue-600" />
+                <span className="mt-0.5 text-[9px] font-semibold uppercase tracking-wide text-blue-500">Branch</span>
+              </div>
               <Select
                 mode="multiple"
                 aria-label="Branches"

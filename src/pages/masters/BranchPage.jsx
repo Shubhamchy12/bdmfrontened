@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Button, Card, Col, Form, Input, Modal, Popconfirm, Row, Select,
+  Button, Card, Col, Form, Input, InputNumber, Modal, Popconfirm, Row, Select,
   Space, Statistic, Table, Tag, message,
 } from 'antd';
 import {
@@ -319,6 +319,10 @@ const BranchPage = () => {
             <Col span={8}><Form.Item name="pinCode" label="PIN Code"><Input maxLength={6} /></Form.Item></Col>
             <Col span={8}><Form.Item name="phone" label="Phone"><Input /></Form.Item></Col>
             <Col span={8}><Form.Item name="email" label="Email" rules={[{ type: 'email' }]}><Input /></Form.Item></Col>
+          </Row>
+          <Row gutter={16}>
+            <Col xs={24} md={8}><Form.Item name="latitude" label="Latitude" extra="Used to work out quotation freight."><InputNumber className="w-full" min={-90} max={90} step={0.000001} placeholder="e.g. 12.971599" /></Form.Item></Col>
+            <Col xs={24} md={8}><Form.Item name="longitude" label="Longitude"><InputNumber className="w-full" min={-180} max={180} step={0.000001} placeholder="e.g. 77.594566" /></Form.Item></Col>
           </Row>
           <Row gutter={16}>
             <Col xs={24} md={12}><Form.Item name="fiscalYearStartMonth" label="Fiscal Year Start"><Select options={[{ value: 4, label: 'April' }, { value: 1, label: 'January' }]} /></Form.Item></Col>

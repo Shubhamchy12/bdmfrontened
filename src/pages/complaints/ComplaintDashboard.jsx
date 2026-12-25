@@ -1,11 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-  Table, Button, Input, Select, Tag, Space, message,
+  Table, Button, Input, InputNumber, Select, Tag, Space, message,
   Row, Col, Card, Statistic, Modal, Divider, Tabs, Badge
 } from 'antd';
 import { PlusOutlined, SearchOutlined, EyeOutlined, ReloadOutlined, WarningOutlined, SendOutlined } from '@ant-design/icons';
 import crmService from '../../services/crmService.js';
-import masterService from '../../services/masterService.js';
 import ModuleRecycleBin from '../../components/ModuleRecycleBin.jsx';
 
 const CATEGORY_COLORS = {
@@ -25,6 +24,16 @@ const CATEGORY_OPTIONS = Object.keys(CATEGORY_COLORS).map(k => ({ value: k, labe
 const PRIORITY_OPTIONS = Object.keys(PRIORITY_COLORS).map(k => ({ value: k, label: k }));
 const STATUS_OPTIONS = Object.keys(STATUS_COLORS).map(k => ({ value: k, label: k.replace(/_/g, ' ') }));
 
+const EMPTY_FORM = {
+  customer: '', customerPhone: '', customerName: '', orderNumber: '', category: '', description: '',
+  priority: 'medium', assignedTo: '',
+};
+const EMPTY_PICK = { type: '', id: '', salesOrder: null, invoice: null, lines: {} };
+const money = (v) => `₹${Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const fmtDate = (v) => (v ? new Date(v).toLocaleDateString('en-IN') : '—');
+// Customer (retail / walk-in) first; dealer name only for older dealer complaints.
+const partyName = (r) => r?.customerName || r?.dealerName || r?.dealer?.businessName || '—';
+
 const ComplaintDashboard = () => {
   const [complaints, setComplaints] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -34,14 +43,14 @@ const ComplaintDashboard = () => {
   const [statusFilter, setStatusFilter] = useState(undefined);
   const [priorityFilter, setPriorityFilter] = useState(undefined);
   const [activeTab, setActiveTab] = useState('all');
-  const [dealers, setDealers] = useState([]);
 
   const [showCreate, setShowCreate] = useState(false);
   const [createLoading, setCreateLoading] = useState(false);
-  const [form, setForm] = useState({
-    dealer: '', orderNumber: '', category: '', description: '',
-    priority: 'medium', assignedTo: '',
-  });
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [customerLookup, setCustomerLookup] = useState('');
+  const [sources, setSources] = useState(null);
+  const [sourcesLoading, setSourcesLoading] = useState(false);
+  const [pick, setPick] = useState(EMPTY_PICK);
 
   const [viewComplaint, setViewComplaint] = useState(null);
   const [viewLoading, setViewLoading] = useState(false);
@@ -49,9 +58,38 @@ const ComplaintDashboard = () => {
 
   useEffect(() => {
     crmService.getComplaintStats().then(r => { if (r.success) setStats(r.data); }).catch(() => {});
-    masterService.getDealers({ limit: 200, status: 'active' })
-      .then(r => { if (r.success) setDealers(r.data || []); }).catch(() => {});
   }, []);
+
+  // Full 10-digit mobile typed: load the customer's details and everything they bought.
+  const onCustomerPhone = async (value) => {
+    const phone = value.replace(/\D/g, '').slice(0, 10);
+    setForm(f => ({ ...f, customerPhone: phone, customer: '' }));
+    setCustomerLookup('');
+    setSources(null);
+    setPick(EMPTY_PICK);
+    if (phone.length !== 10) return;
+    setSourcesLoading(true);
+    try {
+      const res = await crmService.getComplaintSourcesForCustomer(phone);
+      const data = res.data || {};
+      setSources(data);
+      const p = data.profile || {};
+      setForm(f => (f.customerPhone === phone ? { ...f, customer: p.customer || '', customerName: p.name || f.customerName } : f));
+      setCustomerLookup(p.source === 'customer' ? 'Registered customer' : p.source === 'lead' ? 'Found in Leads' : 'Found from quotation');
+    } catch (err) {
+      setCustomerLookup(err?.status === 404 ? 'Is number par koi purchase nahi mila. Naam daal ke complaint register karein.' : '');
+    } finally { setSourcesLoading(false); }
+  };
+
+  // Which invoice / order the complaint is about, and the affected invoice lines (id -> qty).
+  const pickInvoice = (invoice) => setPick({ type: 'invoice', id: invoice._id, salesOrder: invoice.salesOrder || null, invoice, lines: {} });
+  const pickOrder = (order) => setPick({ type: 'order', id: order._id, salesOrder: order._id, invoice: null, lines: {} });
+  const toggleLine = (item, checked) => setPick(p => {
+    const lines = { ...p.lines };
+    if (checked) lines[item._id] = item.remainingReturnQty; else delete lines[item._id];
+    return { ...p, lines };
+  });
+  const setLineQty = (item, qty) => setPick(p => ({ ...p, lines: { ...p.lines, [item._id]: qty } }));
 
   const fetchComplaints = useCallback(async (tabStatus) => {
     setLoading(true);
@@ -77,15 +115,31 @@ const ComplaintDashboard = () => {
   }, [fetchComplaints, activeTab]);
 
   const handleCreate = async () => {
+    if (form.customerPhone.length !== 10) { message.error('Enter the customer 10-digit mobile number'); return; }
+    if (!form.customerName.trim()) { message.error('Enter customer name'); return; }
     if (!form.description) { message.error('Enter complaint description'); return; }
     if (!form.category) { message.error('Select category'); return; }
     setCreateLoading(true);
     try {
-      const res = await crmService.createComplaint(form);
+      const { customer, orderNumber, ...rest } = form;
+      const lines = Object.entries(pick.lines).filter(([, q]) => Number(q) > 0);
+      const linkToInvoice = pick.type === 'invoice' && pick.invoice?.returnable;
+      const payload = {
+        ...rest,
+        customerName: form.customerName.trim(),
+        ...(customer ? { customer } : {}),
+        ...(pick.salesOrder ? { salesOrder: pick.salesOrder } : {}),
+        ...(linkToInvoice ? { invoice: pick.id } : {}),
+        ...(linkToInvoice && lines.length ? { products: lines.map(([invoiceItem, quantity]) => ({ invoiceItem, quantity: Number(quantity) })) } : {}),
+      };
+      const res = await crmService.createComplaint(payload);
       if (res.success) {
         message.success('Complaint registered');
         setShowCreate(false);
-        setForm({ dealer: '', orderNumber: '', category: '', description: '', priority: 'medium', assignedTo: '' });
+        setForm(EMPTY_FORM);
+        setCustomerLookup('');
+        setSources(null);
+        setPick(EMPTY_PICK);
         fetchComplaints();
         crmService.getComplaintStats().then(r => { if (r.success) setStats(r.data); }).catch(() => {});
       }
@@ -121,8 +175,13 @@ const ComplaintDashboard = () => {
       render: v => <span className="font-mono text-xs text-red-600 font-medium">{v}</span> },
     { title: 'Date', dataIndex: 'createdAt', width: 100,
       render: v => <span className="text-xs">{v ? new Date(v).toLocaleDateString('en-IN') : '—'}</span> },
-    { title: 'Dealer', key: 'dealer', width: 160,
-      render: (_, r) => <div className="text-sm font-medium truncate max-w-[150px]">{r.dealerName || r.dealer?.businessName || '—'}</div> },
+    { title: 'Customer', key: 'customer', width: 170,
+      render: (_, r) => (
+        <div className="min-w-0">
+          <div className="text-sm font-medium truncate max-w-[160px]">{partyName(r)}</div>
+          {r.customerPhone && <div className="text-[11px] text-gray-400">{r.customerPhone}</div>}
+        </div>
+      ) },
     { title: 'Order #', dataIndex: 'orderNumber', width: 110,
       render: v => <span className="text-xs font-mono text-blue-500">{v || '—'}</span> },
     { title: 'Category', dataIndex: 'category', width: 130,
@@ -199,7 +258,7 @@ const ComplaintDashboard = () => {
 
       <div className="bg-white rounded-lg border border-gray-200 p-4 mb-4">
         <div className="flex gap-3 flex-wrap">
-          <Input placeholder="Search complaint #, dealer, order..."
+          <Input placeholder="Search complaint #, customer, mobile, order..."
             prefix={<SearchOutlined className="text-gray-400" />}
             value={search} onChange={e => { setSearch(e.target.value); setPagination(p => ({ ...p, current: 1 })); }}
             className="w-64" allowClear />
@@ -217,18 +276,123 @@ const ComplaintDashboard = () => {
       </div>
 
       {/* Create Complaint Modal */}
-      <Modal title="New Complaint" open={showCreate} onCancel={() => setShowCreate(false)}
-        onOk={handleCreate} confirmLoading={createLoading} okText="Register Complaint" width={580} destroyOnHidden>
+      <Modal title="New Complaint" open={showCreate}
+        onCancel={() => { setShowCreate(false); setForm(EMPTY_FORM); setSources(null); setPick(EMPTY_PICK); setCustomerLookup(''); }}
+        onOk={handleCreate} confirmLoading={createLoading} okText="Register Complaint" width={760} destroyOnHidden>
         <div className="space-y-3 mt-4">
-          <div>
-            <label className="text-xs text-gray-500 block mb-1">Dealer</label>
-            <Select className="w-full" showSearch optionFilterProp="label" placeholder="Select dealer..."
-              value={form.dealer || undefined} onChange={v => setForm(f => ({ ...f, dealer: v }))} allowClear
-              options={dealers.map(d => ({ value: d._id, label: `${d.businessName} (${d.dealerCode})` }))} />
-          </div>
           <div className="grid grid-cols-2 gap-3">
-            <div><label className="text-xs text-gray-500 block mb-1">Sales Order #</label>
-              <Input value={form.orderNumber} onChange={e => setForm(f => ({ ...f, orderNumber: e.target.value }))} placeholder="SO-XXXX" /></div>
+            <div>
+              <label className="text-xs text-gray-500 block mb-1">Customer Mobile *</label>
+              <Input inputMode="numeric" maxLength={10} placeholder="10-digit mobile"
+                value={form.customerPhone} onChange={e => onCustomerPhone(e.target.value)} />
+            </div>
+            <div>
+              <label className="text-xs text-gray-500 block mb-1">Customer Name *</label>
+              <Input placeholder="Customer name" maxLength={150}
+                value={form.customerName} onChange={e => setForm(f => ({ ...f, customerName: e.target.value }))} />
+            </div>
+            {(customerLookup || sourcesLoading) && (
+              <div className={`col-span-2 -mt-1 text-xs ${sources ? 'text-green-600' : 'text-gray-400'}`}>
+                {sourcesLoading ? 'Customer details dhoondh rahe hain…' : customerLookup}
+              </div>
+            )}
+          </div>
+
+          {sources && (
+            <div className="rounded-lg border border-gray-200">
+              {/* Customer details */}
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1 border-b border-gray-100 bg-gray-50 px-3 py-2 text-xs">
+                <div><span className="text-gray-400">Name:</span> <span className="font-medium">{sources.profile?.name || '—'}</span>{sources.profile?.code ? <span className="ml-1 text-gray-400">({sources.profile.code})</span> : null}</div>
+                <div><span className="text-gray-400">Mobile:</span> <span className="font-medium">{sources.profile?.mobile}</span></div>
+                <div><span className="text-gray-400">City:</span> <span className="font-medium">{sources.profile?.city || '—'}</span></div>
+                <div className="truncate" title={sources.profile?.address}><span className="text-gray-400">Address:</span> <span className="font-medium">{sources.profile?.address || '—'}</span></div>
+              </div>
+
+              <div className="max-h-72 space-y-3 overflow-y-auto p-3">
+                <div className="text-xs font-semibold text-gray-700">Kya kharida tha? Jis bill / order par complaint hai use chuniye:</div>
+
+                {/* Invoices with their product lines */}
+                {(sources.invoices || []).map(inv => {
+                  const active = pick.type === 'invoice' && pick.id === inv._id;
+                  return (
+                    <div key={inv._id} className={`rounded border ${active ? 'border-blue-400 bg-blue-50/40' : 'border-gray-200'}`}>
+                      <label className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-xs">
+                        <input type="radio" checked={active} onChange={() => pickInvoice(inv)} />
+                        <span className="font-mono font-semibold text-blue-600">{inv.invoiceNumber}</span>
+                        <span className="text-gray-400">{fmtDate(inv.invoiceDate)}</span>
+                        {inv.orderNumber && <span className="text-gray-400">· {inv.orderNumber}</span>}
+                        <span className="ml-auto font-semibold">{money(inv.grandTotal)}</span>
+                        {!inv.returnable && <Tag className="mr-0" color="default">not returnable</Tag>}
+                      </label>
+                      <table className="w-full text-xs">
+                        <tbody>
+                          {(inv.items || []).map(item => {
+                            const checked = active && pick.lines[item._id] !== undefined;
+                            const canPick = active && inv.returnable && item.remainingReturnQty > 0;
+                            return (
+                              <tr key={item._id} className="border-t border-gray-100">
+                                <td className="w-6 px-2 py-1">
+                                  {inv.returnable && <input type="checkbox" disabled={!canPick} checked={checked} onChange={e => toggleLine(item, e.target.checked)} />}
+                                </td>
+                                <td className="py-1"><span className="font-medium">{item.productName}</span> <span className="text-gray-400">{item.productCode}</span></td>
+                                <td className="whitespace-nowrap px-2 py-1 text-right">{item.quantity} {item.unit}</td>
+                                <td className="w-24 px-2 py-1 text-right">
+                                  {checked && (
+                                    <InputNumber size="small" min={0} max={item.remainingReturnQty} value={pick.lines[item._id]}
+                                      onChange={v => setLineQty(item, v)} style={{ width: 80 }} />
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })}
+
+                {/* Sales orders (not yet invoiced or any order) */}
+                {(sources.orders || []).map(order => {
+                  const active = pick.type === 'order' && pick.id === order._id;
+                  return (
+                    <div key={order._id} className={`rounded border ${active ? 'border-blue-400 bg-blue-50/40' : 'border-gray-200'}`}>
+                      <label className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-xs">
+                        <input type="radio" checked={active} onChange={() => pickOrder(order)} />
+                        <span className="font-mono font-semibold text-indigo-600">{order.orderNumber}</span>
+                        <span className="text-gray-400">{fmtDate(order.orderDate)}</span>
+                        <Tag className="mr-0" color="blue">{order.status?.replace(/_/g, ' ')}</Tag>
+                        <span className="ml-auto font-semibold">{money(order.grandTotal)}</span>
+                      </label>
+                      <div className="border-t border-gray-100 px-3 py-1 text-xs text-gray-600">
+                        {(order.items || []).map(i => `${i.productName} (${i.quantity} ${i.unit || ''})`).join(' · ') || '—'}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {/* Accepted quotations: shown for reference */}
+                {(sources.quotations || []).map(q => (
+                  <div key={q._id} className="rounded border border-dashed border-gray-200 px-2 py-1.5 text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-semibold text-gray-700">{q.quotationNumber}</span>
+                      <span className="text-gray-400">{fmtDate(q.quotationDate)}</span>
+                      <Tag className="mr-0" color={q.status === 'accepted' ? 'green' : 'purple'}>quotation {q.status}</Tag>
+                      <span className="ml-auto font-semibold">{money(q.grandTotal)}</span>
+                    </div>
+                    <div className="mt-0.5 text-gray-600">{(q.items || []).map(i => `${i.productName} (${i.quantity} ${i.unit || ''})`).join(' · ')}</div>
+                  </div>
+                ))}
+
+                {!(sources.invoices || []).length && !(sources.orders || []).length && !(sources.quotations || []).length && (
+                  <div className="text-xs text-gray-400">Is customer ka koi bill ya order nahi mila.</div>
+                )}
+              </div>
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-3">
+            <div><label className="text-xs text-gray-500 block mb-1">Linked Bill / Order</label>
+              <Input readOnly value={pick.type === 'invoice' ? pick.invoice?.invoiceNumber : pick.type === 'order' ? (sources?.orders || []).find(o => o._id === pick.id)?.orderNumber : ''}
+                placeholder="Upar list se chuniye (optional)" /></div>
             <div><label className="text-xs text-gray-500 block mb-1">Category *</label>
               <Select className="w-full" value={form.category || undefined} onChange={v => setForm(f => ({ ...f, category: v }))}
                 placeholder="Select category" options={CATEGORY_OPTIONS} /></div>
@@ -254,7 +418,8 @@ const ComplaintDashboard = () => {
           {viewLoading ? <div className="py-8 text-center text-gray-400">Loading...</div> : (
             <div className="space-y-3 mt-3 text-sm">
               <div className="grid grid-cols-2 gap-x-6 gap-y-1">
-                {[['Dealer', viewComplaint.dealerName || viewComplaint.dealer?.businessName || '—'],
+                {[['Customer', partyName(viewComplaint)],
+                  ['Mobile', viewComplaint.customerPhone || viewComplaint.dealer?.mobile || '—'],
                   ['Order #', viewComplaint.orderNumber || '—'],
                   ['Category', viewComplaint.category?.replace(/_/g, ' ')],
                   ['Assigned To', viewComplaint.assignedToName || '—'],

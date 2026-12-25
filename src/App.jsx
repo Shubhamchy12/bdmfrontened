@@ -85,6 +85,7 @@ import ChequeManagement from './pages/finance/ChequeManagement.jsx';
 import VoucherEntry from './pages/finance/VoucherEntry.jsx';
 import CashBankBook from './pages/finance/CashBankBook.jsx';
 import CashHandover from './pages/finance/CashHandover.jsx';
+import ProductEnquiries from './pages/finance/ProductEnquiries.jsx';
 
 // Week 8 — Dispatch, Warehouse, CRM, Complaints, Approvals
 import DispatchPlanning from './pages/dispatch/DispatchPlanning.jsx';
@@ -677,6 +678,8 @@ const App = () => {
           element={<ProtectedRoute requiredAnyPermissions={['finance.management', 'receipt.entry']}><VoucherEntry /></ProtectedRoute>} />
         <Route path="/finance/cash-handover"
           element={<ProtectedRoute requiredAnyPermissions={['cash.handover', 'finance.management']}><CashHandover /></ProtectedRoute>} />
+        <Route path="/finance/product-enquiries"
+          element={<ProtectedRoute requiredAnyPermissions={['product.enquiry.manage', 'finance.management']}><ProductEnquiries /></ProtectedRoute>} />
         <Route path="/finance/bank-account-master"
           element={<ProtectedRoute requiredPermission="finance.management"><BankAccountMaster /></ProtectedRoute>} />
         <Route path="/finance/cash-bank-book"

@@ -11,7 +11,8 @@ import {
   SwapOutlined, DeleteOutlined, PrinterOutlined, FileTextOutlined,
   SyncOutlined, WarningOutlined, StopOutlined, FilterOutlined, CalendarOutlined,
   HistoryOutlined, AuditOutlined, ShopOutlined, SafetyCertificateOutlined, UserOutlined,
-  LockOutlined, UnlockOutlined, MailOutlined, WhatsAppOutlined, EditOutlined
+  LockOutlined, UnlockOutlined, MailOutlined, WhatsAppOutlined, EditOutlined,
+  ClockCircleOutlined, InboxOutlined, DollarOutlined, ThunderboltOutlined
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import salesService from '../../services/salesService.js';
@@ -22,6 +23,8 @@ import ProductSelectionModal from '../../components/ProductSelectionModal.jsx';
 import AuthoritativeQuotationModal from './AuthoritativeQuotationModal.jsx';
 import ModuleRecycleBin from '../../components/ModuleRecycleBin.jsx';
 import getImageUrl from '../../utils/imageUrl.js';
+import { buildQuotationPrintHtml } from '../../utils/quotationPrint.js';
+import { generateQuotationPdfBlob, quotationPdfFileName } from '../../utils/quotationPdf.js';
 import { useConfirm } from '../../components/ConfirmModal.jsx';
 import { ProductImage } from '../../components/ImageLightbox.jsx';
 
@@ -90,6 +93,12 @@ const liveQuotationFieldsFromResponse = response => {
   }));
 };
 
+// Shared pill look for every tag in the table; wraps inside its cell.
+const PILL_PROPS = {
+  className: 'm-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium capitalize',
+  style: { whiteSpace: 'normal', maxWidth: '100%', lineHeight: '16px', textAlign: 'center' },
+};
+
 const QueueModeBadge = ({ readiness }) => {
   if (!readiness) return null;
   const queued = readiness.queueMode === 'queued_fifo' || readiness.queued === true;
@@ -98,7 +107,7 @@ const QueueModeBadge = ({ readiness }) => {
   const title = queued
     ? 'Competes for live stock in its preserved FIFO order.'
     : `Live physical availability only; this quotation does not consume FIFO stock (${readiness.eligibilityReason || 'not eligible'}).`;
-  return <Tooltip title={title}><Tag color={queued ? 'blue' : 'default'}>{label}</Tag></Tooltip>;
+  return <Tooltip title={title}><Tag color={queued ? 'blue' : 'default'} {...PILL_PROPS}>{label}</Tag></Tooltip>;
 };
 
 // Stock snapshots on quotation items are historical only. Every current badge
@@ -130,35 +139,35 @@ const QuotationStockBadge = ({ quotation }) => {
 
   if (status === 'fully_converted') return (
     <Tooltip title="Every quotation quantity has been converted">
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-medium bg-purple-100 text-purple-800 border-purple-300">
+      <span className="inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-4 bg-purple-100 text-purple-800 border-purple-300">
         <span>✓</span><span>Fully Converted</span>
       </span>
     </Tooltip>
   );
   if (status === 'unknown') return (
     <Tooltip title="Current stock status could not be calculated">
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-medium bg-gray-100 text-gray-500 border-gray-200">
+      <span className="inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-4 bg-gray-100 text-gray-500 border-gray-200">
         <span>⚪</span><span>Unknown</span>
       </span>
     </Tooltip>
   );
   if (status === 'ready') return (
     <Tooltip title={title}>
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-medium bg-green-100 text-green-800 border-green-300">
+      <span className="inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-4 bg-green-100 text-green-800 border-green-300">
         <span>🟢</span><span>Available</span>
       </span>
     </Tooltip>
   );
   if (status === 'partial') return (
     <Tooltip title={title}>
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-medium bg-yellow-100 text-yellow-800 border-yellow-300">
+      <span className="inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-4 bg-yellow-100 text-yellow-800 border-yellow-300">
         <span>🟡</span><span>Partial ({allocatedQty}/{requiredQty})</span>
       </span>
     </Tooltip>
   );
   return (
     <Tooltip title={title}>
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-medium bg-red-100 text-red-800 border-red-300">
+      <span className="inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-4 bg-red-100 text-red-800 border-red-300">
         <span>🔴</span><span>Out of Stock</span>
       </span>
     </Tooltip>
@@ -191,7 +200,7 @@ const HoldBadge = ({ quotation }) => {
           : 'Only part of this quotation is covered by a hold.';
   return (
     <Tooltip title={title}>
-      <Tag color={HOLD_COLORS[status] || 'default'}>{label}</Tag>
+      <Tag color={HOLD_COLORS[status] || 'default'} {...PILL_PROPS}>{label}</Tag>
     </Tooltip>
   );
 };
@@ -238,14 +247,31 @@ const SplitPlanTables = ({ plan }) => {
 };
 
 // Compact, consistent stat tile used by the summary strip.
-const StatTile = ({ label, value, color }) => (
-  <div className="rounded-lg border border-gray-200 bg-white px-3 py-2.5 shadow-sm">
-    <div className="truncate text-xs text-gray-500">{label}</div>
-    <div className="mt-0.5 truncate text-lg font-semibold leading-tight" style={{ color: color || '#1f2937' }}>{value}</div>
+const StatTile = ({ label, value, color, bg, icon }) => {
+  // White tile, small tinted icon, dark number: calm and readable. `bg` is ignored.
+  const c = color || '#475569';
+  return (
+    <div className="flex h-full items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
+      {icon && <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-sm" style={{ color: c, backgroundColor: `${c}14` }}>{icon}</span>}
+      <div className="min-w-0">
+        <div className="truncate text-xs font-medium text-gray-500" title={label}>{label}</div>
+        <div className="truncate text-lg font-bold text-gray-900">{value}</div>
+      </div>
+    </div>
+  );
+};
+
+// Small uppercase group heading with a thin rule.
+const StatGroupHeading = ({ children }) => (
+  <div className="mb-2 flex items-center gap-3">
+    <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">{children}</span>
+    <span className="h-px flex-1 bg-gray-200" />
   </div>
 );
 
 const QuotationManager = () => {
+  // Secondary stat tiles stay folded away so the page opens clean.
+  const [showMoreStats, setShowMoreStats] = useState(false);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const requestedDealerOrderRequest = searchParams.get('dealerOrderRequest');
@@ -621,40 +647,41 @@ const QuotationManager = () => {
     } catch (err) { alertModal('Delete Failed', err.message, 'error'); }
   };
 
+  const cellMiddle = () => ({ style: { verticalAlign: 'middle' } });
   const columns = [
-    { title: 'Quotation #', dataIndex: 'quotationNumber', width: 120,
-      render: v => <span className="text-xs font-mono text-blue-600 font-medium">{v}</span> },
-    { title: 'Date', dataIndex: 'quotationDate', width: 95,
-      render: v => <span className="text-xs">{formatCalendarDate(v)}</span> },
-    { title: 'Valid Until', dataIndex: 'validUntil', width: 100,
+    { title: 'Quotation #', dataIndex: 'quotationNumber', width: '10%', onCell: cellMiddle,
+      render: v => <span className="rounded-md bg-blue-50 px-2 py-0.5 font-mono text-xs font-semibold text-blue-600">{v}</span> },
+    { title: 'Date', dataIndex: 'quotationDate', width: '7%', onCell: cellMiddle,
+      render: v => <span className="text-xs text-gray-600">{formatCalendarDate(v)}</span> },
+    { title: 'Valid Until', dataIndex: 'validUntil', width: '8%', onCell: cellMiddle,
       render: (v, r) => (
         <span className={`text-xs ${quotationIsExpired(r) && !['converted','cancelled'].includes(r.status) ? 'text-red-500 font-medium' : ''}`}>
           {formatCalendarDate(v)}
         </span>
       )},
-    { title: 'Customer / Dealer', key: 'customer', width: 180,
+    { title: 'Customer / Dealer', key: 'customer', width: '15%', onCell: cellMiddle,
       render: (_, r) => (
-        <div>
-          <div className="text-sm font-medium truncate max-w-[170px]">{r.dealerName || r.customerName || '—'}</div>
+        <div className="min-w-0">
+          <div className="truncate text-sm font-semibold text-gray-900" title={r.dealerName || r.customerName}>{r.dealerName || r.customerName || '—'}</div>
           <div className="text-xs text-gray-500">{r.dealerCode || r.customerPhone || ''}</div>
         </div>
       )},
-    { title: 'Items', key: 'items', width: 60, align: 'center',
+    { title: 'Items', key: 'items', width: '5%', align: 'center', onCell: cellMiddle,
       render: (_, r) => <span className="text-xs">{r.items?.length || 0}</span> },
-    { title: 'Total', dataIndex: 'grandTotal', width: 120, align: 'right',
-      render: v => <span className="text-sm font-semibold tabular-nums text-gray-900">{formatMoney(v)}</span> },
-    { title: 'Status', dataIndex: 'status', width: 110,
+    { title: 'Total', dataIndex: 'grandTotal', width: '10%', align: 'right', onCell: cellMiddle,
+      render: v => <span className="text-sm font-bold tabular-nums text-gray-900">{formatMoney(v)}</span> },
+    { title: 'Status', dataIndex: 'status', width: '11%', onCell: cellMiddle,
       render: (s, r) => {
         const effectiveStatus = r.effectiveStatus || s;
         return (
-          <Space direction="vertical" size={2}>
-            <Tag color={STATUS_COLORS[effectiveStatus] || STATUS_COLORS[s]}>{effectiveStatus?.replace(/_/g, ' ')}</Tag>
-            {r.conversionState === 'partial' && <Tag color="purple">partially converted</Tag>}
-          </Space>
+          <div className="flex flex-col items-start gap-1">
+            <Tag color={STATUS_COLORS[effectiveStatus] || STATUS_COLORS[s]} {...PILL_PROPS}>{effectiveStatus?.replace(/_/g, ' ')}</Tag>
+            {r.conversionState === 'partial' && <Tag color="purple" {...PILL_PROPS}>partially converted</Tag>}
+          </div>
         );
       }},
     {
-      title: 'Stock Status', key: 'stockStatus', width: 145,
+      title: 'Stock Status', key: 'stockStatus', width: '15%', onCell: cellMiddle,
       render: (_, r) => {
         // For terminal quotations, stock status is irrelevant. A split parent is
         // terminal too: its demand now lives on its children.
@@ -662,20 +689,20 @@ const QuotationManager = () => {
           return <span className="text-xs text-gray-300">—</span>;
         }
         return (
-          <Space direction="vertical" size={2}>
+          <div className="flex min-w-0 flex-col items-start gap-1">
             <QuotationStockBadge quotation={r} />
             <HoldBadge quotation={r} />
             {r.splitRole && r.splitRole !== 'none' && (
-              <Tag color={r.splitRole === 'parent' ? 'geekblue' : r.splitRole === 'available' ? 'green' : 'gold'}>
+              <Tag color={r.splitRole === 'parent' ? 'geekblue' : r.splitRole === 'available' ? 'green' : 'gold'} {...PILL_PROPS}>
                 {SPLIT_ROLE_LABELS[r.splitRole]}
               </Tag>
             )}
             <QueueModeBadge readiness={r.stockReadiness} />
-          </Space>
+          </div>
         );
       },
     },
-    { title: 'Actions', width: 180, fixed: 'right',
+    { title: 'Actions', width: '19%', align: 'center', onCell: cellMiddle,
       render: (_, r) => {
         const readiness = r.stockReadiness;
         const expired = quotationIsExpired(r);
@@ -685,7 +712,7 @@ const QuotationManager = () => {
         const canHold = ['approved', 'accepted'].includes(r.status) && !expired
           && !holding && r.conversionState !== 'full' && readiness?.anyStockAvailable;
         return (
-          <Space size="small">
+          <Space size={2} wrap className="justify-center">
             {/* View — always */}
             <Tooltip title="View / Print">
               <Button type="text" size="small" icon={<EyeOutlined />} className="text-blue-600"
@@ -789,15 +816,19 @@ const QuotationManager = () => {
 
   return (
     <div>
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold text-gray-900">Quotation Manager</h1>
-          <p className="mt-0.5 text-sm text-gray-500">Create quotations for dealers or walk-in customers, then convert them to Sales Orders.</p>
+      {/* Plain white header: dark title, orange icon accent, normal buttons. */}
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-5 py-4 shadow-sm">
+        <div className="flex items-center gap-3">
+          <span className="grid h-11 w-11 place-items-center rounded-xl bg-orange-50 text-xl text-[#FF5F03]"><FileTextOutlined /></span>
+          <div>
+            <h1 className="m-0 text-xl font-bold text-gray-900">Quotations</h1>
+            <p className="m-0 mt-0.5 text-sm text-gray-500">Create quotations for dealers or walk-in customers, then convert them to Sales Orders.</p>
+          </div>
         </div>
-        <Space wrap>
+        <Space wrap size="middle">
           <Button icon={<ReloadOutlined />} onClick={() => { fetchQuotations(); loadStats(); }}>Refresh</Button>
           <ModuleRecycleBin module="quotation" title="Deleted Quotations" onRestore={fetchQuotations} />
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => {
+          <Button type="primary" icon={<PlusOutlined />} style={{ backgroundColor: '#FF5F03', borderColor: '#FF5F03' }} onClick={() => {
             if (requestedDealerOrderRequest) navigate('/sales-purchase/quotation-manager', { replace: true });
             setShowCreate(true);
           }}>
@@ -806,47 +837,71 @@ const QuotationManager = () => {
         </Space>
       </div>
 
-      {/* Stats */}
-      <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Pipeline</div>
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-10">
-        <StatTile label="Total" value={stats.total || 0} />
-        <StatTile label="Draft" value={stats.draft || 0} color="#666" />
-        <StatTile label="Pending Approval" value={stats.pendingApproval || 0} color="#d97706" />
-        <StatTile label="Approved" value={stats.approved || 0} color="#0891b2" />
-        <StatTile label="Sent" value={stats.sent || 0} color="#1890ff" />
-        <StatTile label="Accepted" value={stats.accepted || 0} color="#52c41a" />
-        <StatTile label="Converted" value={stats.converted || 0} color="#722ed1" />
-        <StatTile label="Expired" value={stats.expired || 0} color="#fa8c16" />
-        <StatTile label="Cancelled" value={stats.cancelled || 0} color="#f5222d" />
-        <StatTile label="Total Value" value={formatMoney(Math.round(finiteNumber(stats.totalValue)))} />
+      {/* Key numbers: one clean white strip; everything else behind "More stats". */}
+      <div className="mb-4 grid grid-cols-2 divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm sm:grid-cols-3 lg:grid-cols-6 lg:divide-x">
+        {[
+          { label: 'Total', value: stats.total || 0, icon: <FileTextOutlined />, color: '#475569' },
+          { label: 'Pending Approval', value: stats.pendingApproval || 0, icon: <ClockCircleOutlined />, color: '#d97706' },
+          { label: 'Sent', value: stats.sent || 0, icon: <SendOutlined />, color: '#2563eb' },
+          { label: 'Accepted', value: stats.accepted || 0, icon: <CheckCircleOutlined />, color: '#16a34a' },
+          { label: 'Converted', value: stats.converted || 0, icon: <SwapOutlined />, color: '#7e22ce' },
+          { label: 'Total Value', value: formatMoney(Math.round(finiteNumber(stats.totalValue))), icon: <DollarOutlined />, color: '#FF5F03' },
+        ].map((s) => (
+          <div key={s.label} className="flex items-center gap-3 px-5 py-4">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-base" style={{ color: s.color, backgroundColor: `${s.color}14` }}>{s.icon}</span>
+            <div className="min-w-0">
+              <div className="truncate text-xs font-medium text-gray-500">{s.label}</div>
+              <div className="truncate text-xl font-bold text-gray-900">{s.value}</div>
+            </div>
+          </div>
+        ))}
       </div>
-      <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Stock &amp; conversion</div>
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
-        <StatTile label="Live Available" value={stats.stockReadiness?.available || 0} color="#15803d" />
-        <StatTile label="Live Partial Stock" value={stats.stockReadiness?.partial || 0} color="#d97706" />
-        <StatTile label="Live Out of Stock" value={stats.stockReadiness?.outOfStock || 0} color="#dc2626" />
-        <StatTile label="Fully Converted Qty" value={stats.stockReadiness?.fullyConverted || 0} color="#7e22ce" />
-        <StatTile label="FIFO Queued" value={stats.stockReadiness?.queued?.total || 0} color="#2563eb" />
-        <StatTile label="Physical-only" value={stats.stockReadiness?.physicalOnly?.total || 0} />
-        <StatTile label="Conversion None / Partial" value={`${stats.conversionState?.none || 0} / ${stats.conversionState?.partial || 0}`} />
-        <StatTile label="Conversion Full" value={stats.conversionState?.full || 0} color="#7e22ce" />
+      <div className="mb-5">
+        <button
+          type="button"
+          onClick={() => setShowMoreStats((v) => !v)}
+          className="cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-[#FF5F03] hover:underline"
+        >
+          {showMoreStats ? 'Hide more stats ▲' : 'More stats ▼'}
+        </button>
       </div>
+      {showMoreStats && (<>
+      <StatGroupHeading>Pipeline</StatGroupHeading>
+      <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <StatTile label="Draft" value={stats.draft || 0} color="#64748b" icon={<EditOutlined />} />
+        <StatTile label="Approved" value={stats.approved || 0} color="#0891b2" icon={<SafetyCertificateOutlined />} />
+        <StatTile label="Expired" value={stats.expired || 0} color="#ea580c" icon={<CalendarOutlined />} />
+        <StatTile label="Cancelled" value={stats.cancelled || 0} color="#e11d48" icon={<CloseCircleOutlined />} />
+      </div>
+      <StatGroupHeading>Stock &amp; conversion</StatGroupHeading>
+      <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <StatTile label="Live Available" value={stats.stockReadiness?.available || 0} color="#15803d" bg="#f0fdf4" icon={<CheckCircleOutlined />} />
+        <StatTile label="Live Partial Stock" value={stats.stockReadiness?.partial || 0} color="#d97706" bg="#fffbeb" icon={<WarningOutlined />} />
+        <StatTile label="Live Out of Stock" value={stats.stockReadiness?.outOfStock || 0} color="#dc2626" bg="#fef2f2" icon={<StopOutlined />} />
+        <StatTile label="Fully Converted Qty" value={stats.stockReadiness?.fullyConverted || 0} color="#7e22ce" bg="#faf5ff" icon={<SwapOutlined />} />
+        <StatTile label="FIFO Queued" value={stats.stockReadiness?.queued?.total || 0} color="#2563eb" bg="#eff6ff" icon={<ThunderboltOutlined />} />
+        <StatTile label="Physical-only" value={stats.stockReadiness?.physicalOnly?.total || 0} color="#475569" bg="#f1f5f9" icon={<InboxOutlined />} />
+        <StatTile label="Conversion None / Partial" value={`${stats.conversionState?.none || 0} / ${stats.conversionState?.partial || 0}`} color="#0891b2" bg="#ecfeff" icon={<SyncOutlined />} />
+        <StatTile label="Conversion Full" value={stats.conversionState?.full || 0} color="#7e22ce" bg="#faf5ff" icon={<CheckCircleOutlined />} />
+      </div>
+      </>)}
 
       {/* Server-backed filters */}
-      <div className="mb-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+      <div className="mb-5 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <Input
+            size="middle"
             placeholder="Search quotation #, dealer, customer…"
             prefix={<SearchOutlined className="text-gray-400" />}
             value={filters.search}
             onChange={event => updateFilter('search', event.target.value)}
-            className="w-full sm:w-72"
+            className="w-full sm:w-80"
             allowClear
           />
-          <Select placeholder="Status" options={STATUS_OPTIONS} value={filters.status} onChange={value => updateFilter('status', value)} allowClear className="w-full sm:w-40" />
-          <Select placeholder="Customer type" options={CUSTOMER_TYPE_OPTIONS} value={filters.customerType} onChange={value => updateFilter('customerType', value)} allowClear className="w-full sm:w-40" />
-          <Select placeholder="Validity" options={VALIDITY_OPTIONS} value={filters.validityStatus} onChange={value => updateFilter('validityStatus', value)} allowClear className="w-full sm:w-40" />
-          <Button onClick={clearFilters}>Clear Filters</Button>
+          <Select size="middle" placeholder="Status" options={STATUS_OPTIONS} value={filters.status} onChange={value => updateFilter('status', value)} allowClear className="w-full sm:w-44" />
+          <Select size="middle" placeholder="Customer type" options={CUSTOMER_TYPE_OPTIONS} value={filters.customerType} onChange={value => updateFilter('customerType', value)} allowClear className="w-full sm:w-44" />
+          <Select size="middle" placeholder="Validity" options={VALIDITY_OPTIONS} value={filters.validityStatus} onChange={value => updateFilter('validityStatus', value)} allowClear className="w-full sm:w-44" />
+          <Button size="middle" onClick={clearFilters}>Clear Filters</Button>
         </div>
         <Collapse
           ghost
@@ -912,9 +967,9 @@ const QuotationManager = () => {
       </div>
 
       {/* Table */}
-      <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
+      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm [&_.ant-table-cell]:!border-slate-200 [&_.ant-table-tbody>tr>td]:!border-b [&_.ant-table-tbody>tr>td]:!border-r [&_.ant-table-tbody>tr>td:last-child]:!border-r-0 [&_.ant-table-thead>tr>th]:!border-r [&_.ant-table-thead>tr>th]:!border-slate-200 [&_.ant-table-thead>tr>th]:!bg-slate-100 [&_.ant-table-thead>tr>th]:!font-semibold [&_.ant-table-thead>tr>th]:!text-slate-700 [&_.ant-table-thead>tr>th:last-child]:!border-r-0 [&_.ant-table-thead>tr>th::before]:!hidden">
         <Table columns={columns} dataSource={quotations} rowKey="_id" loading={loading}
-          size="middle" scroll={{ x: 1100 }} sticky
+          size="small" tableLayout="fixed" sticky
           locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No quotations match these filters" /> }}
           pagination={{ ...pagination, showSizeChanger: true,
             showTotal: (t, r) => `${r[0]}-${r[1]} of ${t}` }}
@@ -1639,6 +1694,7 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
   const [emailTo, setEmailTo] = useState('');
   const [emailNote, setEmailNote] = useState('');
   const [emailSending, setEmailSending] = useState(false);
+  const [shareLoading, setShareLoading] = useState(false);
   // A fixed copy of the quotation for the edit form, so background refreshes do not reset it.
   const [editSnapshot, setEditSnapshot] = useState(null);
 
@@ -1763,37 +1819,11 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
       return;
     }
     win.opener = null;
-    win.document.write(`
-      <html><head><title>Quotation - ${q.quotationNumber}</title>
-      <style>
-        * { margin:0; padding:0; box-sizing:border-box; }
-        body { font-family:'Segoe UI',Arial,sans-serif; padding:24px; color:#333; font-size:12px; }
-        .header { display:flex; justify-content:space-between; border-bottom:3px solid #1890ff; padding-bottom:14px; margin-bottom:18px; }
-        .co-name { font-size:22px; font-weight:bold; color:#1890ff; }
-        .co-sub { font-size:10px; color:#888; margin-top:3px; }
-        .qt-title { font-size:18px; font-weight:bold; text-align:right; }
-        .qt-meta { text-align:right; font-size:10px; color:#666; margin-top:4px; }
-        .info-row { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:16px; }
-        .info-box { padding:10px; border:1px solid #eee; border-radius:5px; }
-        .info-box .lbl { font-size:10px; color:#888; text-transform:uppercase; }
-        .info-box .val { font-size:13px; font-weight:600; margin-top:2px; }
-        table { width:100%; border-collapse:collapse; margin:14px 0; }
-        th { background:#f5f5f5; padding:7px 9px; text-align:left; font-size:10px; text-transform:uppercase; color:#666; border-bottom:2px solid #ddd; }
-        td { padding:7px 9px; border-bottom:1px solid #f0f0f0; font-size:11px; }
-        .totals { margin-left:auto; width:260px; margin-top:12px; }
-        .totals .row { display:flex; justify-content:space-between; padding:4px 0; font-size:12px; }
-        .totals .grand { font-size:14px; font-weight:bold; color:#1890ff; border-top:2px solid #1890ff; padding-top:7px; margin-top:5px; }
-        .terms { margin-top:20px; padding:12px; background:#f9f9f9; border-radius:5px; font-size:10px; color:#666; }
-        .footer { margin-top:36px; border-top:1px solid #eee; padding-top:14px; display:flex; justify-content:space-between; }
-        .sign-line { border-top:1px solid #555; width:140px; margin-top:38px; padding-top:4px; font-size:10px; color:#777; text-align:center; }
-        @media print { body { padding:0; } }
-      </style></head><body>
-      ${printRef.current.innerHTML}
-      </body></html>`);
+    win.document.write(buildQuotationPrintHtml(q));
     win.document.close();
     setTimeout(() => {
       if (!win.closed) { win.print(); win.close(); }
-    }, 500);
+    }, 800);
   };
 
   if (loading || !q) return (
@@ -1839,7 +1869,8 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
     }
   };
   // WhatsApp: opens WhatsApp (web or app) with the quotation written out, ready to send.
-  const shareOnWhatsApp = () => {
+  const shareOnWhatsApp = async () => {
+    if (shareLoading) return;
     const digits = String(customerPhone).replace(/\D/g, '');
     const number = digits.length === 10 ? `91${digits}` : digits.replace(/^0+/, '');
     const lines = (q.items || []).map((item, i) => (
@@ -1860,18 +1891,60 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
       '',
       'Please reply to confirm your order.',
     ].join('\n');
-    const url = `https://wa.me/${number.length >= 10 ? number : ''}?text=${encodeURIComponent(text)}`;
-    const win = window.open(url, '_blank', 'noopener');
-    if (!win) { message.error('Allow pop-ups to open WhatsApp.'); return; }
-    if (!number) message.info('No customer phone on this quotation. Pick the contact in WhatsApp.');
-    if (['draft', 'approved'].includes(q.status) && q.conversionState !== 'partial') {
-      Modal.confirm({
-        title: 'Did you send it on WhatsApp?',
-        content: 'Mark this quotation as Sent so it moves to the next step (customer approval).',
-        okText: 'Mark as Sent',
-        cancelText: 'Not yet',
-        onOk: () => onStatusChange(q._id, 'sent'),
-      });
+    const askMarkSent = () => {
+      if (['draft', 'approved'].includes(q.status) && q.conversionState !== 'partial') {
+        Modal.confirm({
+          title: 'Did you send it on WhatsApp?',
+          content: 'Mark this quotation as Sent so it moves to the next step (customer approval).',
+          okText: 'Mark as Sent',
+          cancelText: 'Not yet',
+          onOk: () => onStatusChange(q._id, 'sent'),
+        });
+      }
+    };
+    const fileName = quotationPdfFileName(q);
+    const title = `Quotation ${q.quotationNumber}`;
+    // Can this browser share files? (probe with an empty PDF so we know before doing any work)
+    const canShareFiles = typeof navigator.share === 'function'
+      && typeof navigator.canShare === 'function'
+      && navigator.canShare({ files: [new File([''], fileName, { type: 'application/pdf' })] });
+    // Desktop fallback opens WhatsApp after async work, so reserve the tab now while the click is fresh.
+    const waWindow = canShareFiles ? null : window.open('', '_blank');
+    setShareLoading(true);
+    try {
+      const blob = await generateQuotationPdfBlob(q);
+      const file = new File([blob], fileName, { type: 'application/pdf' });
+      if (canShareFiles && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title, text });
+          askMarkSent();
+          return;
+        } catch (shareError) {
+          if (shareError?.name === 'AbortError') return; // user closed the share sheet
+          // Share sheet refused (e.g. click permission expired): continue with the link fallback.
+        }
+      }
+      const response = await salesService.uploadQuotationPdf(q._id, blob, fileName);
+      const pdfUrl = response?.data?.url;
+      if (!pdfUrl) throw new Error('The PDF link was not returned by the server.');
+      const url = `https://wa.me/${number.length >= 10 ? number : ''}?text=${encodeURIComponent(`${text}\n\nQuotation PDF: ${pdfUrl}`)}`;
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      if (waWindow && !waWindow.closed) waWindow.location.href = url;
+      else if (!window.open(url, '_blank', 'noopener')) message.error('Allow pop-ups to open WhatsApp.');
+      message.info(`WhatsApp opened with the text and a PDF link. The PDF (${fileName}) was also downloaded, so you can drag it into the chat to attach it.`, 8);
+      if (!number) message.info('No customer phone on this quotation. Pick the contact in WhatsApp.');
+      askMarkSent();
+    } catch (error) {
+      if (waWindow && !waWindow.closed) waWindow.close();
+      message.error(error?.message || 'Could not prepare the quotation PDF');
+    } finally {
+      setShareLoading(false);
     }
   };
   const validityCountdown = isExpired
@@ -1937,7 +2010,7 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
                   onClick: ({ key }) => (key === 'email' ? openEmail() : shareOnWhatsApp()),
                 }}
               >
-                <Button type="primary" icon={<SendOutlined />}>Send</Button>
+                <Button type="primary" icon={<SendOutlined />} loading={shareLoading}>Send</Button>
               </Dropdown>
             )}
             {canEditValidity && <Button icon={<CalendarOutlined />} onClick={openValidityEditor}>Edit Validity</Button>}
@@ -2197,23 +2270,24 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
 
         {/* Complete item, UOM, allocation, tax and pricing details */}
         <Card size="small" className="shadow-sm border-gray-200" title={<div className="flex items-center justify-between font-semibold text-slate-700"><span>Quotation Items ({q.items?.length || 0})</span></div>} styles={{ body: { padding: 0 } }}>
+          {/* Bordered grid; warehouse, live allocation, discount and tax columns are left out. */}
           <div className="overflow-x-auto rounded-b-lg">
-            <table className="min-w-[1200px] w-full text-xs text-left border-collapse">
-              <thead className="sticky top-0 z-10 bg-gray-50 text-gray-700 font-semibold border-b border-gray-200">
+            <table className="w-full text-xs text-left border-collapse [&_td]:border [&_th]:border [&_td]:border-slate-200 [&_th]:border-slate-200">
+              <thead className="sticky top-0 z-10 bg-slate-100 text-gray-700 font-semibold">
                 <tr>
-                  {['#', 'Product', 'UOM / Quantity', 'Warehouse / Shade / Batch', 'Quoted / Converted / Remaining', 'Live Allocation', 'Rate / Pricing Source', 'Discounts', 'Tax Detail', 'Line Total'].map(header => (
-                    <th key={header} className="px-3.5 py-2.5 font-semibold text-slate-700">{header}</th>
+                  {['#', 'Product', 'UOM / Quantity', 'Quoted / Converted / Remaining', 'Rate', 'MRP'].map(header => (
+                    <th key={header} className={`px-3.5 py-2.5 font-semibold text-slate-700 ${['#', 'Quoted / Converted / Remaining', 'Rate', 'MRP'].includes(header) ? 'text-center' : ''}`}>{header}</th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {(q.items || []).map((item, index) => {
-                  const liveStock = liveReadiness?.items?.find(stock => String(stock.itemId) === String(item._id));
                   const pricing = item.pricingSnapshot || {};
                   const remaining = Math.max(0, finiteNumber(item.quantity) - finiteNumber(item.convertedQuantity));
+                  const mrp = finiteNumber(item.mrp ?? item.product?.mrp ?? pricing.mrp ?? pricing.baseRate);
                   return (
-                    <tr key={item._id || index} className="hover:bg-slate-50/80 transition-colors align-top">
-                      <td className="px-3.5 py-3 text-slate-400">{index + 1}</td>
+                    <tr key={item._id || index} className="hover:bg-slate-50/80 transition-colors align-middle">
+                      <td className="px-3.5 py-3 text-center text-slate-400">{index + 1}</td>
                       <td className="px-3.5 py-3 min-w-56">
                         <div className="flex items-start gap-2.5">
                           {(item.productImage || item.product?.images?.[0]) && <ProductImage src={item.productImage || item.product?.images?.[0]} size="xs" />}
@@ -2229,40 +2303,14 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
                         <div className="text-[11px] text-slate-500 mt-0.5">Boxes: {formatNumber(item.boxes)} · Pcs: {formatNumber(item.pieces)}</div>
                         <div className="text-[11px] text-slate-500">Sqft: {formatNumber(item.sqft)} {item.product?.sqftPerBox ? `(${formatNumber(item.product.sqftPerBox)}/box)` : ''}</div>
                       </td>
-                      <td className="px-3.5 py-3 min-w-44">
-                        <div className="font-medium text-slate-700">{item.warehouse?.name || item.warehouse?.warehouseCode || liveStock?.allocation?.warehouse || 'Not assigned'}</div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">Shade: <span className="font-mono text-slate-700">{item.shade || liveStock?.allocation?.shade || '—'}</span></div>
-                        <div className="text-[11px] text-slate-500">Batch: <span className="font-mono text-slate-700">{item.batch || liveStock?.allocation?.batch || '—'}</span></div>
-                      </td>
-                      <td className="px-3.5 py-3 min-w-36">
+                      <td className="px-3.5 py-3 min-w-36 text-center">
                         <div className="text-slate-700">{formatNumber(item.quantity)} / {formatNumber(item.convertedQuantity)} / <strong className="text-blue-700">{formatNumber(remaining)}</strong></div>
                       </td>
-                      <td className="px-3.5 py-3 min-w-36">
-                        <Tag color={liveStock?.status === 'available' ? 'green' : liveStock?.status === 'partial' ? 'gold' : 'red'} className="m-0 text-[10px] font-semibold">
-                          {liveStock?.status?.replace(/_/g, ' ') || 'unknown'}
-                        </Tag>
-                        <div className="mt-1 text-[11px] font-medium text-slate-700">{formatNumber(liveStock?.allocatedQty)} / {formatNumber(liveStock?.requiredQty)} allocated</div>
-                        <div className="text-[11px] text-slate-400">Short: {formatNumber(liveStock?.shortfallQty)}</div>
-                      </td>
-                      <td className="px-3.5 py-3 min-w-48">
+                      <td className="px-3.5 py-3 min-w-28 text-center">
                         <div className="font-bold text-emerald-700">{formatMoney(item.rate ?? pricing.effectiveRate)}</div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">Base {formatMoney(pricing.baseRate)} · Pricing {formatMoney(pricing.pricingRate)}</div>
-                        <div className="text-[11px] text-slate-400">Minimum {formatMoney(pricing.minimumSellingRate)}</div>
-                        <div className="max-w-44 truncate text-[10px] text-slate-400">{pricing.sourceName || pricing.source || 'Quotation snapshot'}{pricing.requestedTier ? ` · ${pricing.requestedTier}` : ''}</div>
                         {pricing.belowMinimum && <Tag color="red" className="mt-0.5 text-[10px]">Below minimum</Tag>}
                       </td>
-                      <td className="px-3.5 py-3 min-w-36">
-                        <div>Line: {formatNumber(item.discount)} {item.discountType === 'percentage' ? '%' : `per ${item.unit || 'unit'}`}</div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">Regular: {formatMoney(pricing.regularDiscountPerUnit)}</div>
-                        <div className="text-[11px] text-slate-500">Scheme: {formatMoney(item.schemeDiscount ?? pricing.schemeDiscountPerUnit)}</div>
-                        {item.discountRuleName && <div className="text-[10px] text-slate-400 truncate">{item.discountRuleName}</div>}
-                      </td>
-                      <td className="px-3.5 py-3 min-w-40">
-                        <div>Taxable: {formatMoney(item.taxableAmount)}</div>
-                        <div className="text-slate-600 font-medium mt-0.5">GST {formatNumber(item.gstPercentage)}%: {formatMoney(item.gstAmount)}</div>
-                        <div className="text-[10px] text-slate-400">CGST {formatMoney(item.cgst)} · SGST {formatMoney(item.sgst)}</div>
-                      </td>
-                      <td className="px-3.5 py-3 font-bold text-slate-900 text-right min-w-28">{formatMoney(item.totalAmount)}</td>
+                      <td className="px-3.5 py-3 min-w-28 text-center font-bold text-slate-900">{mrp > 0 ? formatMoney(mrp) : '—'}</td>
                     </tr>
                   );
                 })}

@@ -191,7 +191,7 @@ const ComplaintWorkflowQueue = ({ mode }) => {
   const canAct = hasPermission(requiredPermission) && !makerCheckerBlocked;
   const columns = [
     { title: 'Complaint', dataIndex: 'complaintNumber', render: (value) => <span className="font-mono font-medium">{value}</span> },
-    { title: 'Dealer', render: (_, item) => item.dealerName || item.dealer?.businessName || '—' },
+    { title: 'Customer', render: (_, item) => item.customerName || item.dealerName || item.dealer?.businessName || '—' },
     { title: 'Invoice', dataIndex: 'invoiceNumber', render: value => value || <Tag color="red">Missing source</Tag> },
     { title: 'Priority', dataIndex: 'priority', render: value => <Tag color={value === 'critical' ? 'red' : value === 'high' ? 'orange' : 'blue'}>{value}</Tag> },
     { title: 'Status', dataIndex: 'status', render: value => <Tag>{String(value).replace(/_/g, ' ')}</Tag> },

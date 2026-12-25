@@ -102,6 +102,12 @@ const salesService = {
   getQuotations: (params) => api.get('/quotations', { params }),
   // Email the quotation to the customer (marks a draft / approved quotation as sent).
   sendQuotationEmail: (id, data) => api.post(`/quotations/${id}/send-email`, data),
+  // Upload the browser-generated quotation PDF; returns { data: { url } } (public link).
+  uploadQuotationPdf: (id, blob, fileName) => {
+    const formData = new FormData();
+    formData.append('pdf', blob, fileName);
+    return api.post(`/quotations/${id}/pdf`, formData, { timeout: 120000 });
+  },
   getQuotation: (id) => api.get(`/quotations/${id}`),
   // Freight for a delivery location: { pincode?, address?, city? } -> { found, amount, matchedBy, pincode, area, city, message }
   estimateFreight: (params) => api.get('/quotations/freight-estimate', { params }),
@@ -109,7 +115,13 @@ const salesService = {
   createQuotation: (data) => api.post('/quotations', data),
   updateQuotation: (id, data) => api.put(`/quotations/${id}`, data),
   updateQuotationValidity: (id, data) => api.patch(`/quotations/${id}/validity`, data),
-  previewQuotationPricing: (data) => api.post('/quotations/price-preview', data),
+  // Runs in the background as the form changes; the form reports a failure itself, so no global toast.
+  previewQuotationPricing: (data) => api.post('/quotations/price-preview', data, { silent: true }),
+  // Freight from a pasted Google Maps link or coordinates (branch to delivery point).
+  // items: [{ productId, quantity }] in boxes; the server loads the product weights.
+  estimateFreightFromLocation: (location, items = []) => api.post('/quotations/freight-estimate', { location, items }, { silent: true }),
+  getFreightConfig: () => api.get('/quotations/freight-config', { silent: true }),
+  updateFreightConfig: (data) => api.put('/quotations/freight-config', data),
   updateQuotationStatus: (id, data) => api.patch(`/quotations/${id}/status`, data),
   convertQuotation: async (id, data = { mode: 'full' }, idempotencyKey) => {
     const intent = `${id}:${data.mode || 'full'}:${data.includePartialLines === true}`;

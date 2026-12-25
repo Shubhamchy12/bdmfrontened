@@ -39,6 +39,8 @@ const crmService = {
     return api.post('/complaints/evidence', formData);
   },
   getComplaintSourcesForDealer: (dealerId) => api.get(`/complaints/sources/dealer/${dealerId}`),
+  // Customer profile + what they bought (invoices, orders, quotations), by mobile. Page shows not-found itself.
+  getComplaintSourcesForCustomer: (mobile) => api.get('/complaints/sources/customer', { params: { mobile }, silent: true }),
   sendComplaintToWarehouse: (id, data = {}) => api.patch(`/complaints/${id}/send-to-warehouse`, data),
   getWarehouseComplaintQueue: () => api.get('/complaints/pending-verification'),
   verifyComplaintWarehouse: (id, data) => api.patch(`/complaints/${id}/warehouse-verify`, data),

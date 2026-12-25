@@ -1,11 +1,43 @@
 import { useEffect, useState } from 'react';
 import { Alert, Card, Descriptions, Spin, Tag } from 'antd';
 import selfService from '../../services/selfService.js';
-import { NOT_LINKED_TEXT, formatDate } from './format.js';
+import { formatDate } from './format.js';
+import { useAuth } from '../../context/AuthContext.jsx';
 
 const show = (value) => (value === undefined || value === null || value === '' ? '—' : value);
 
+const branchLabel = (b) => (b && typeof b === 'object' ? `${b.name || ''}${b.branchCode ? ` (${b.branchCode})` : ''}` : '');
+const companyLabel = (c) => (c && typeof c === 'object' ? c.tradeName || c.legalName || c.name || '' : '');
+
+function LoginOnlyProfile({ user }) {
+  if (!user) return <Alert type="error" showIcon message="Could not load your profile. Please log in again." />;
+  const branches = (user.assignedBranches || []).map(branchLabel).filter(Boolean);
+  const companies = [...new Set([
+    ...(user.assignedCompanies || user.companies || []).map(companyLabel),
+    ...(user.assignedBranches || []).map((b) => companyLabel(b?.company)),
+  ].filter(Boolean))];
+  return (
+    <div className="space-y-3">
+      <h1 className="text-lg font-semibold text-gray-800">My Profile</h1>
+      <Card size="small" title="Login Account">
+        <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }} bordered>
+          <Descriptions.Item label="Name">{show(user.name)}</Descriptions.Item>
+          <Descriptions.Item label="Username">{show(user.username)}</Descriptions.Item>
+          <Descriptions.Item label="Role">{show(String(user.role || '').replace(/_/g, ' '))}</Descriptions.Item>
+          <Descriptions.Item label="Mobile">{show(user.phone)}</Descriptions.Item>
+          <Descriptions.Item label="Email">{show(user.email)}</Descriptions.Item>
+          <Descriptions.Item label="Status"><Tag color={user.isActive === false ? 'default' : 'green'}>{user.isActive === false ? 'Inactive' : 'Active'}</Tag></Descriptions.Item>
+          <Descriptions.Item label="Company">{companies.length ? companies.join(', ') : '—'}</Descriptions.Item>
+          <Descriptions.Item label="Branch" span={2}>{branches.length ? branches.join(', ') : '—'}</Descriptions.Item>
+        </Descriptions>
+      </Card>
+      <Alert type="info" showIcon message="Employee details (joining date, salary, bank, attendance) tabhi dikhengi jab HR aapke login ko Employee Master mein kisi employee se link karega." />
+    </div>
+  );
+}
+
 export default function MyProfile() {
+  const { user: authUser } = useAuth();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
 
@@ -25,8 +57,9 @@ export default function MyProfile() {
   }, []);
 
   if (loading) return <div className="flex justify-center py-16"><Spin /></div>;
-  if (!data) return <Alert type="error" showIcon message="Could not load your profile. Please try again." />;
-  if (!data.linked) return <Alert type="warning" showIcon message={NOT_LINKED_TEXT} />;
+  // No Employee record linked to this login (or no self-service access): still show
+  // the login account details instead of an empty page.
+  if (!data || !data.linked) return <LoginOnlyProfile user={authUser} />;
 
   const { employee: emp, user } = data;
 

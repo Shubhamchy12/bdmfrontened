@@ -30,6 +30,10 @@ const leadToQuotationPrefill = (lead) => ({
   phone: lead.phone || '',
   email: lead.email || '',
   address: [lead.address, lead.city, lead.pinCode].filter(Boolean).join(', '),
+  // When the lead was given to the executive; the quotation is valid for 24 hours from then.
+  assignedAt: lead.assignedAt
+    || [...(lead.assignmentHistory || [])].reverse().find((entry) => entry?.assignedAt)?.assignedAt
+    || null,
 });
 
 // Customer types — how the lead came to us
@@ -166,8 +170,12 @@ const LeadManagement = () => {
         assignedTo: selectedSE,
         expectedVersion: assignModal.assignmentVersion || 0,
         expectedCurrentAssignedTo: assignModal.assignedTo?._id || assignModal.assignedTo || null,
-        overrideAvailability,
-        overrideReason,
+        // The override checkbox is gone: a manager choosing an executive who is offline
+        // or at the workload limit is itself the authorisation, recorded with this reason.
+        overrideAvailability: !!selectedExecutive && !selectedExecutive.canAssign,
+        overrideReason: selectedExecutive && !selectedExecutive.canAssign
+          ? `Assigned by manager from Lead Management (${selectedExecutive.availability || 'offline'}, ${selectedExecutive.activeLeads}/${selectedExecutive.workloadLimit} active)`
+          : '',
       });
       if (res.success) {
         message.success(res.message || 'Lead assigned!');
@@ -197,32 +205,44 @@ const LeadManagement = () => {
   // TABLE COLUMNS
   // ═══════════════════════════════════
 
+  // One pill style for every tag in the table. It wraps inside its cell instead of
+  // running over the column border (e.g. "Walk-in (Store Visit)").
+  const pill = (color, text, icon = null) => (
+    <Tag
+      color={color}
+      icon={icon}
+      className="m-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium capitalize"
+      style={{ whiteSpace: 'normal', maxWidth: '100%', lineHeight: '16px', textAlign: 'center' }}
+    >
+      {text}
+    </Tag>
+  );
+  const cellMiddle = () => ({ style: { verticalAlign: 'middle' } });
+
   const columns = [
-    { title: 'Lead #', dataIndex: 'leadNumber', width: 90, render: v => <span className="text-xs font-mono text-blue-600">{v}</span> },
-    { title: 'Customer', key: 'customer', width: 160, render: (_, r) => (
-      <div>
-        <div className="text-sm font-medium">{r.name}</div>
-        <div className="text-[10px] text-gray-400">{r.phone} · {r.city || ''}</div>
+    { title: 'Lead #', dataIndex: 'leadNumber', width: '10%', onCell: cellMiddle, render: v => <span className="rounded-md bg-blue-50 px-2 py-0.5 font-mono text-xs font-semibold text-blue-600">{v}</span> },
+    { title: 'Customer', key: 'customer', width: '14%', onCell: cellMiddle, render: (_, r) => (
+      <div className="min-w-0">
+        <div className="truncate text-sm font-semibold text-gray-900" title={r.name}>{r.name}</div>
+        <div className="text-xs text-gray-500">{[r.phone, r.city].filter(Boolean).join(' · ')}</div>
       </div>
     )},
-    { title: 'Type', dataIndex: 'customerType', width: 120, render: v => {
+    { title: 'Type', dataIndex: 'customerType', width: '14%', onCell: cellMiddle, render: v => {
       const t = CUSTOMER_TYPES.find(ct => ct.value === v);
-      return <Tag color={t?.color || 'default'} className="text-[9px]">{t?.label || v || '—'}</Tag>;
+      return pill(t?.color || 'default', t?.label || v || '—');
     }},
-    { title: 'Priority', dataIndex: 'priority', width: 75, render: v => (
-      <Tag color={PRIORITY_COLORS[v]} icon={v === 'hot' ? <FireOutlined /> : null}>{v}</Tag>
-    )},
-    { title: 'Status', dataIndex: 'status', width: 100, render: v => <Tag color={STATUS_COLORS[v]}>{v?.replace(/_/g, ' ')}</Tag> },
-    { title: 'Assignment', key: 'assignment', width: 140, render: (_, r) => (
-      <div>
-        <Tag color={ASSIGNMENT_COLORS[r.assignmentStatus]} className="text-[9px]">{r.assignmentStatus}</Tag>
-        {r.assignedToName && <div className="text-[10px] text-gray-500 mt-0.5">{r.assignedToName}</div>}
+    { title: 'Priority', dataIndex: 'priority', width: '9%', align: 'center', onCell: cellMiddle, render: v => pill(PRIORITY_COLORS[v], v, v === 'hot' ? <FireOutlined /> : null) },
+    { title: 'Status', dataIndex: 'status', width: '9%', align: 'center', onCell: cellMiddle, render: v => pill(STATUS_COLORS[v], v?.replace(/_/g, ' ')) },
+    { title: 'Assignment', key: 'assignment', width: '11%', onCell: cellMiddle, render: (_, r) => (
+      <div className="flex flex-col items-start gap-1">
+        {pill(ASSIGNMENT_COLORS[r.assignmentStatus], r.assignmentStatus)}
+        {r.assignedToName && <div className="text-xs text-gray-500">{r.assignedToName}</div>}
       </div>
     )},
-    { title: 'Value', dataIndex: 'estimatedValue', width: 80, render: v => v ? <span className="text-xs font-medium">₹{v.toLocaleString()}</span> : '—' },
-    { title: 'Created', dataIndex: 'createdAt', width: 85, render: v => <span className="text-[10px]">{dayjs(v).format('DD/MM/YY')}</span> },
-    { title: 'Actions', width: 230, fixed: 'right', render: (_, r) => (
-      <Space size="small" wrap>
+    { title: 'Value', dataIndex: 'estimatedValue', width: '7%', align: 'right', onCell: cellMiddle, render: v => v ? <span className="text-sm font-semibold tabular-nums">₹{v.toLocaleString('en-IN')}</span> : <span className="text-gray-400">—</span> },
+    { title: 'Created', dataIndex: 'createdAt', width: '8%', align: 'center', onCell: cellMiddle, render: v => <span className="text-xs text-gray-600">{dayjs(v).format('DD MMM YY')}</span> },
+    { title: 'Actions', width: '18%', align: 'center', onCell: cellMiddle, render: (_, r) => (
+      <Space size={4} wrap className="justify-center">
         <Tooltip title="View"><Button type="text" size="small" icon={<EyeOutlined />} className="text-blue-500" onClick={() => loadLeadDetail(r._id)} /></Tooltip>
         {canAssign && !['won', 'lost'].includes(r.status) && (
           <Tooltip title={r.assignedTo ? 'Reassign lead' : 'Assign to SE'}><Button type="text" size="small" icon={<UserAddOutlined />} className="text-orange-500" onClick={() => { setAssignModal(r); setSelectedSE(''); setOverrideAvailability(false); setOverrideReason(''); }} /></Tooltip>
@@ -263,71 +283,109 @@ const LeadManagement = () => {
 
   return (
     <div>
-      {/* Header */}
-      <div className="flex justify-between items-center mb-4">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-800">Lead Management</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Assign leads to Market Executives, track conversions & incentives</p>
+      {/* Header banner */}
+      {/* Plain white header: dark title, orange icon accent, normal buttons. */}
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-5 py-4 shadow-sm">
+        <div className="flex items-center gap-3">
+          <span className="grid h-11 w-11 place-items-center rounded-xl bg-orange-50 text-xl text-[#FF5F03]"><TeamOutlined /></span>
+          <div>
+            <h1 className="m-0 text-xl font-bold text-gray-900">Lead Management</h1>
+            <p className="m-0 mt-0.5 text-sm text-gray-500">Assign leads to Market Executives, track conversions & incentives</p>
+          </div>
         </div>
-        <Space>
+        <Space size="middle">
           <ModuleRecycleBin module="lead" title="Deleted Leads" onRestore={fetchLeads} />
-          {canCreate && <Button type="primary" icon={<PlusOutlined />} size="large" onClick={() => setShowCreate(true)}>New Lead</Button>}
+          {canCreate && <Button type="primary" icon={<PlusOutlined />} style={{ backgroundColor: '#FF5F03', borderColor: '#FF5F03' }} onClick={() => setShowCreate(true)}>New Lead</Button>}
         </Space>
       </div>
 
       {/* Stats Row */}
-      <Row gutter={12} className="mb-4">
-        <Col span={3}><Card size="small"><Statistic title="Total" value={stats.total || 0} prefix={<TeamOutlined />} /></Card></Col>
-        <Col span={3}><Card size="small" className="border-red-100"><Statistic title="Unassigned" value={stats.unassigned || 0} valueStyle={{ color: '#dc2626' }} /></Card></Col>
-        <Col span={3}><Card size="small" className="border-orange-100"><Statistic title="Pending Accept" value={stats.pending || 0} valueStyle={{ color: '#ea580c' }} /></Card></Col>
-        <Col span={3}><Card size="small" className="border-green-100"><Statistic title="Accepted" value={stats.accepted || 0} valueStyle={{ color: '#16a34a' }} /></Card></Col>
-        <Col span={3}><Card size="small"><Statistic title="Won" value={stats.won || 0} valueStyle={{ color: '#059669' }} /></Card></Col>
-        <Col span={3}><Card size="small"><Statistic title="Lost" value={stats.lost || 0} valueStyle={{ color: '#dc2626' }} /></Card></Col>
-        <Col span={3}><Card size="small" className="border-red-200"><Statistic title="Hot Leads" value={stats.hotLeads || 0} valueStyle={{ color: '#dc2626' }} prefix={<FireOutlined />} /></Card></Col>
-        <Col span={3}><Card size="small"><Statistic title="Today" value={stats.todayLeads || 0} valueStyle={{ color: '#2563eb' }} /></Card></Col>
-      </Row>
+      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3 mb-5">
+        {[
+          { label: 'Total', value: stats.total, icon: <TeamOutlined />, color: '#475569', bg: '#f1f5f9' },
+          { label: 'Unassigned', value: stats.unassigned, icon: <UserAddOutlined />, color: '#dc2626', bg: '#fef2f2' },
+          { label: 'Pending', value: stats.pending, icon: <ClockCircleOutlined />, color: '#ea580c', bg: '#fff7ed' },
+          { label: 'Accepted', value: stats.accepted, icon: <CheckCircleOutlined />, color: '#16a34a', bg: '#f0fdf4' },
+          { label: 'Won', value: stats.won, icon: <CheckCircleOutlined />, color: '#059669', bg: '#ecfdf5' },
+          { label: 'Lost', value: stats.lost, icon: <CloseCircleOutlined />, color: '#e11d48', bg: '#fff1f2' },
+          { label: 'Hot Leads', value: stats.hotLeads, icon: <FireOutlined />, color: '#d97706', bg: '#fffbeb' },
+          { label: 'Today', value: stats.todayLeads, icon: <PlusOutlined />, color: '#2563eb', bg: '#eff6ff' },
+        ].map(s => (
+          // Tinted card with a coloured top edge; label on top, big coloured number, icon on the right.
+          <div
+            key={s.label}
+            className="relative h-full overflow-hidden rounded-xl p-4 shadow-sm transition-shadow hover:shadow-md"
+            style={{ backgroundColor: s.bg, borderTop: `3px solid ${s.color}` }}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="truncate text-[11px] font-semibold uppercase tracking-wider text-gray-500">{s.label}</div>
+                <div className="mt-1 text-3xl font-bold leading-none" style={{ color: s.color }}>{s.value || 0}</div>
+              </div>
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-base shadow-sm" style={{ color: s.color }}>{s.icon}</span>
+            </div>
+          </div>
+        ))}
+      </div>
 
       {/* SE Availability Panel */}
-      {canAssign && <div className="bg-white rounded-lg border border-gray-200 p-3 mb-4">
-        <div className="flex items-center gap-2 mb-2">
-          <TeamOutlined className="text-blue-500" />
-          <span className="text-sm font-semibold text-gray-700">Market Executive Status</span>
-          <Badge status={streamState === 'connected' ? 'processing' : 'warning'} text={<span className="text-[10px] text-gray-400">{streamState === 'connected' ? 'Live event stream' : 'Polling fallback'}</span>} />
+      {canAssign && <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-5">
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          <TeamOutlined className="text-[#FF5F03]" />
+          <span className="text-sm font-semibold text-gray-800">Market Executive Status</span>
+          <Badge status={streamState === 'connected' ? 'processing' : 'warning'} text={<span className="text-xs text-gray-400">{streamState === 'connected' ? 'Live event stream' : 'Polling fallback'}</span>} />
         </div>
-        <div className="flex flex-wrap gap-2">
-          {salesExecutives.map(se => (
-            <div key={se._id} className={`px-3 py-1.5 rounded-lg border text-xs ${!se.canAssign ? 'bg-red-50 border-red-200' : se.pendingResponse > 0 ? 'bg-orange-50 border-orange-200' : 'bg-green-50 border-green-200'}`}>
-              <div className="font-medium">{se.name} <span className="uppercase text-[9px] text-gray-400">{se.availability}</span></div>
-              <div className="text-[10px] text-gray-500">
-                {se.activeLeads}/{se.workloadLimit} active · {se.pendingResponse} pending
-                {!se.canAssign && <span className="text-red-600 ml-1 font-semibold">UNAVAILABLE</span>}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+          {salesExecutives.map(se => {
+            const limit = Number(se.workloadLimit) || 0;
+            const pct = limit > 0 ? Math.min(100, Math.round((se.activeLeads / limit) * 100)) : 0;
+            const dot = !se.canAssign ? 'bg-gray-400' : se.pendingResponse > 0 ? 'bg-amber-500' : 'bg-green-500';
+            return (
+              <div key={se._id} className="flex items-start gap-3 rounded-lg border border-gray-200 bg-white p-3">
+                <div className="w-9 h-9 shrink-0 rounded-full bg-orange-50 text-[#FF5F03] flex items-center justify-center font-semibold text-sm">{(se.name || '?').charAt(0).toUpperCase()}</div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${dot}`} />
+                    <span className="text-sm font-medium text-gray-800 truncate">{se.name}</span>
+                    <span className="uppercase text-[10px] text-gray-400 ml-auto">{se.availability}</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-gray-100 mt-2 overflow-hidden">
+                    <div className={`h-full rounded-full ${pct >= 100 ? 'bg-red-500' : 'bg-[#FF5F03]'}`} style={{ width: `${pct}%` }} />
+                  </div>
+                  <div className="text-xs text-gray-500 mt-1">
+                    {se.activeLeads}/{se.workloadLimit} active · {se.pendingResponse} pending
+                    {!se.canAssign && <span className="text-red-600 ml-1 font-semibold">Unavailable</span>}
+                  </div>
+                  {se.statusReason && <div className="text-[11px] text-gray-400">{se.statusReason}</div>}
+                </div>
               </div>
-              {se.statusReason && <div className="text-[9px] text-gray-400">{se.statusReason}</div>}
-            </div>
-          ))}
+            );
+          })}
           {salesExecutives.length === 0 && <span className="text-gray-400 text-xs">No market executives found</span>}
         </div>
       </div>}
 
       {/* Filters */}
-      <div className="bg-white rounded-lg border border-gray-200 p-4 mb-4">
-        <div className="flex flex-wrap gap-3">
-          <Input placeholder="Search name, phone, lead #..." prefix={<SearchOutlined className="text-gray-400" />}
-            value={search} onChange={e => { setSearch(e.target.value); setPagination(p => ({ ...p, current: 1 })); }} className="w-56" allowClear />
-          <Select placeholder="Assignment" value={assignmentFilter} onChange={v => setAssignmentFilter(v)} allowClear className="w-32"
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 mb-5">
+        <div className="flex flex-wrap items-center gap-3">
+          <Input size="middle" placeholder="Search name, phone, lead #..." prefix={<SearchOutlined className="text-gray-400" />}
+            value={search} onChange={e => { setSearch(e.target.value); setPagination(p => ({ ...p, current: 1 })); }} className="w-64" allowClear />
+          <Select size="middle" placeholder="Assignment" value={assignmentFilter} onChange={v => setAssignmentFilter(v)} allowClear className="w-40"
             options={[{ value: 'unassigned', label: 'Unassigned' }, { value: 'pending', label: 'Pending Accept' }, { value: 'accepted', label: 'Accepted' }, { value: 'declined', label: 'Declined' }]} />
-          <Select placeholder="Customer Type" value={customerTypeFilter} onChange={v => setCustomerTypeFilter(v)} allowClear className="w-36"
+          <Select size="middle" placeholder="Customer Type" value={customerTypeFilter} onChange={v => setCustomerTypeFilter(v)} allowClear className="w-48"
             options={CUSTOMER_TYPES} />
-          <Select placeholder="Status" value={statusFilter} onChange={v => setStatusFilter(v)} allowClear className="w-28"
+          <Select size="middle" placeholder="Status" value={statusFilter} onChange={v => setStatusFilter(v)} allowClear className="w-40"
             options={Object.keys(STATUS_COLORS).map(s => ({ value: s, label: s.replace(/_/g, ' ') }))} />
-          <Button onClick={() => { setSearch(''); setStatusFilter(undefined); setCustomerTypeFilter(undefined); setAssignmentFilter(undefined); }}>Reset</Button>
-        <Button icon={<ReloadOutlined />} onClick={() => { fetchLeads(); fetchStats(); }}>Refresh</Button>
+          <div className="flex gap-2 sm:ml-auto">
+            <Button size="middle" onClick={() => { setSearch(''); setStatusFilter(undefined); setCustomerTypeFilter(undefined); setAssignmentFilter(undefined); }}>Reset</Button>
+            <Button size="middle" icon={<ReloadOutlined />} onClick={() => { fetchLeads(); fetchStats(); }}>Refresh</Button>
+          </div>
         </div>
       </div>
 
       {/* Leads Table */}
-      <div className="bg-white rounded-lg border border-gray-200">
-        <Table columns={columns} dataSource={leads} rowKey="_id" loading={loading} size="middle" scroll={{ x: 1000 }}
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+        <Table columns={columns} dataSource={leads} rowKey="_id" loading={loading} size="middle" tableLayout="fixed" sticky
           pagination={{ ...pagination, showSizeChanger: true, showTotal: (t, r) => `${r[0]}-${r[1]} of ${t}` }}
           onChange={pag => setPagination(p => ({ ...p, current: pag.current, pageSize: pag.pageSize }))}
           rowClassName={r => r.assignmentStatus === 'unassigned' ? 'bg-red-50/50' : r.assignmentStatus === 'pending' ? 'bg-orange-50/30' : ''} />
@@ -336,38 +394,26 @@ const LeadManagement = () => {
       {/* ═══════════════════════════════ ASSIGN MODAL ═══════════════════════════════ */}
       <Modal title={`${assignModal?.assignedTo ? 'Reassign' : 'Assign'} Lead — ${assignModal?.leadNumber || ''}`} open={!!assignModal} onCancel={() => setAssignModal(null)}
         onOk={handleAssign} okText={assignModal?.assignedTo ? 'Reassign' : 'Assign'}
-        okButtonProps={{ disabled: !selectedSE || (!!selectedExecutive && !selectedExecutive.canAssign && (!overrideAvailability || !overrideReason.trim())) }} width={720}>
+        okButtonProps={{ disabled: !selectedSE }} width={720}>
         {assignModal && (
-          <div className="space-y-3 mt-3">
-            <div className="bg-gray-50 p-3 rounded border">
-              <div className="font-medium">{assignModal.name} — {assignModal.phone}</div>
-              <div className="text-xs text-gray-500">Version {assignModal.assignmentVersion || 0} · {assignModal.assignmentStatus} · Est. ₹{assignModal.estimatedValue || 0}</div>
-            </div>
-            <Checkbox checked={overrideAvailability} onChange={event => { setOverrideAvailability(event.target.checked); setSelectedSE(''); }}>
-              Authorized availability/workload override
-            </Checkbox>
+          <div className="space-y-4 mt-4">
             <div>
-              <label className="text-xs text-gray-500 block mb-1">Select Market Executive *</label>
-              <Select showSearch className="w-full" size="large" value={selectedSE || undefined}
+              <label className="text-sm font-medium text-gray-700 block mb-1.5">Select Market Executive <span className="text-red-500">*</span></label>
+              <Select showSearch className="w-full" size="middle" value={selectedSE || undefined}
                 placeholder="Choose SE to assign..." optionFilterProp="label"
                 onChange={v => setSelectedSE(v)}
                 options={salesExecutives.map(se => ({
                   value: se._id,
                   label: `${se.name} · ${se.availability || 'offline'} · ${se.activeLeads}/${se.workloadLimit} active`,
-                  disabled: !se.canAssign && !overrideAvailability,
                 }))} />
             </div>
-            {selectedExecutive && !selectedExecutive.canAssign && overrideAvailability && (
-              <Input.TextArea value={overrideReason} onChange={event => setOverrideReason(event.target.value)}
-                placeholder="Override reason is required" rows={2} />
-            )}
-            {selectedSE && <div className="text-xs text-blue-600 bg-blue-50 p-2 rounded">The lead is assigned straight away. The executive gets a popup with an alarm.</div>}
+            {selectedSE && <div className="text-xs text-gray-500">Note: The lead is assigned straight away. The executive gets a popup with an alarm.</div>}
           </div>
         )}
       </Modal>
 
       {/* Quotation for a lead: create it here, then review, edit and send it. */}
-      {quoteLead && (
+      {quoteLead && canQuote && (
         <AuthoritativeQuotationModal
           open
           leadPrefill={quotePrefill}
@@ -436,8 +482,8 @@ const LeadManagement = () => {
             </div>
 
             {/* Customer Information Card */}
-            <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl p-4 border border-blue-100">
-              <div className="text-xs font-semibold text-blue-700 uppercase mb-3 flex items-center gap-1"><HiOutlineUser className="text-base" /> Customer Information</div>
+            <div className="bg-white rounded-xl p-4 border border-gray-200">
+              <div className="text-xs font-semibold text-gray-700 uppercase mb-3 flex items-center gap-1"><HiOutlineUser className="text-base" /> Customer Information</div>
               <div className="grid grid-cols-2 gap-x-6 gap-y-2">
                 <div className="flex items-center gap-2 text-sm"><HiOutlineUser className="text-gray-400" /><span className="text-gray-500">Name:</span><span className="font-medium">{viewLead.name}</span></div>
                 <div className="flex items-center gap-2 text-sm"><HiOutlinePhone className="text-gray-400" /><span className="text-gray-500">Phone:</span><span className="font-medium">{viewLead.phone}</span>{viewLead.alternatePhone && <span className="text-xs text-gray-400">/ {viewLead.alternatePhone}</span>}</div>
@@ -449,8 +495,8 @@ const LeadManagement = () => {
             </div>
 
             {/* Project & Interest Card */}
-            <div className="bg-gradient-to-r from-amber-50 to-orange-50 rounded-xl p-4 border border-amber-100">
-              <div className="text-xs font-semibold text-amber-700 uppercase mb-3 flex items-center gap-1"><FiTarget className="text-base" /> Project & Interest</div>
+            <div className="bg-white rounded-xl p-4 border border-gray-200">
+              <div className="text-xs font-semibold text-gray-700 uppercase mb-3 flex items-center gap-1"><FiTarget className="text-base" /> Project & Interest</div>
               <div className="grid grid-cols-3 gap-4">
                 <div><div className="text-[10px] text-gray-400 uppercase">Project Type</div><div className="text-sm font-medium capitalize">{viewLead.projectType || '—'}</div></div>
                 <div><div className="text-[10px] text-gray-400 uppercase">Estimated Value</div><div className="text-sm font-bold text-[#FF5F03]">₹{(viewLead.estimatedValue || 0).toLocaleString()}</div></div>

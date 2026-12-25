@@ -11,6 +11,8 @@ import financeService from '../../services/financeService.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import SeReceiptEntry from './SeReceiptEntry.jsx';
 import CashHandover from './CashHandover.jsx';
+import SentQuotationsList from '../../components/SentQuotationsList.jsx';
+import QuotationReceiptEntry from './QuotationReceiptEntry.jsx';
 
 const VOUCHER_TYPE_COLORS = {
   receipt: 'green', payment: 'red', contra: 'blue',
@@ -63,6 +65,8 @@ const AccountantVoucherEntry = ({ showReceiptTab = false }) => {
   const [typeFilter, setTypeFilter] = useState(undefined);
   const [statusFilter, setStatusFilter] = useState(undefined);
   const [bankAccounts, setBankAccounts] = useState([]);
+  const [receivePrefill, setReceivePrefill] = useState(null);
+  const [quotationReload, setQuotationReload] = useState(0);
 
   const [showCreate, setShowCreate] = useState(false);
   const [viewVoucher, setViewVoucher] = useState(null);
@@ -251,6 +255,27 @@ const AccountantVoucherEntry = ({ showReceiptTab = false }) => {
       label: <span className="flex items-center gap-1"><FileTextOutlined /> Customer Receipt</span>,
       children: <SeReceiptEntry />,
     }] : []),
+    {
+      key: 'sent-quotations',
+      label: <span className="flex items-center gap-1"><FileTextOutlined /> Accepted Quotations</span>,
+      children: (
+        <div className="space-y-4">
+          <QuotationReceiptEntry prefill={receivePrefill} onSaved={() => { setQuotationReload(v => v + 1); loadStats(); }} />
+          <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+            <div className="mb-3 text-base font-semibold text-gray-900">All accepted quotations</div>
+            <SentQuotationsList
+              reloadKey={quotationReload}
+              onReceive={(record) => {
+                const phone = record.customerPhone || record.dealer?.mobile || '';
+                if (String(phone).replace(/\D/g, '').length < 10) { message.warning('Is quotation mein customer ka mobile number nahi hai.'); return; }
+                setReceivePrefill({ mobile: phone, quotationId: record._id, nonce: Date.now() });
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
+          </div>
+        </div>
+      ),
+    },
   ];
 
   return (
