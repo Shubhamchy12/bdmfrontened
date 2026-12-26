@@ -1,37 +1,22 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Table, Button, Input, Select, Tag, Card, Popconfirm, Segmented, message } from 'antd';
-import { ReloadOutlined, WhatsAppOutlined } from '@ant-design/icons';
+import { Table, Button, Input, Tag, Card, Popconfirm, Segmented, Modal, message } from 'antd';
+import { ReloadOutlined, WhatsAppOutlined, SettingOutlined, CopyOutlined, MessageOutlined } from '@ant-design/icons';
 import financeService from '../../services/financeService.js';
+import EnquiryReplyModal from '../../components/finance/EnquiryReplyModal.jsx';
+import {
+  AVAILABILITY, buildEnquiryMessage, copyText, replyDetails, sendEnquiryToWhatsApp, whatsappResultMessage,
+} from '../../utils/enquiryWhatsApp.js';
+
+export { buildEnquiryMessage };
 
 const STATUS = {
   open: { color: 'orange', label: 'Open' },
-  sent: { color: 'green', label: 'Sent' },
+  sent: { color: 'cyan', label: 'Shared on WhatsApp' },
+  answered: { color: 'green', label: 'Answered' },
   closed: { color: 'default', label: 'Closed' },
 };
 const fmtTime = (v) => (v ? new Date(v).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '-');
-
-// WhatsApp message: bold is *asterisks*; lines with no value are left out.
-// The image URL goes first so WhatsApp can show the picture as a link preview
-// (wa.me cannot attach an image).
-export const buildEnquiryMessage = (enquiry) => {
-  const p = enquiry.productSnapshot || {};
-  const lines = [];
-  if (p.imageUrl) lines.push(p.imageUrl, '');
-  if (p.name) lines.push(`*${String(p.name).toUpperCase()}*`);
-  if (p.code) lines.push(`*Product Code* - ${p.code}`);
-  if (p.colour) lines.push(`*Colour* - ${p.colour}`);
-  if (p.dimension) lines.push(`*Dimension* - ${p.dimension}`);
-  if (p.finish) lines.push(`*Finish* - ${p.finish}`);
-  if (p.brand) lines.push(`*Brand* - ${p.brand}`);
-  if (p.features) lines.push('*Features*', String(p.features).trim());
-  if (Number(p.mrp) > 0) lines.push(`*MRP* - \u20B9 ${Number(p.mrp).toFixed(2)}`);
-  if (p.knowMoreUrl) lines.push(`*Know More* - ${p.knowMoreUrl}`);
-  if (Number(enquiry.quantity) > 0) {
-    lines.push(`Qty: ${enquiry.quantity} box${Number(enquiry.sqft) > 0 ? ` (${enquiry.sqft} sq.ft)` : ''}`);
-  }
-  if (enquiry.customerName) lines.push(`Customer: ${enquiry.customerName}`);
-  return lines.join('\n');
-};
+const errorText = (error, fallback) => error?.response?.data?.message || error?.message || fallback;
 
 export default function ProductEnquiries() {
   const [rows, setRows] = useState([]);
@@ -40,6 +25,11 @@ export default function ProductEnquiries() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
+  const [groupLink, setGroupLink] = useState('');
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkDraft, setLinkDraft] = useState('');
+  const [linkSaving, setLinkSaving] = useState(false);
+  const [replyFor, setReplyFor] = useState(null);
   const pageSize = 20;
 
   const load = useCallback(async () => {
@@ -48,26 +38,43 @@ export default function ProductEnquiries() {
       const res = await financeService.getProductEnquiries({
         page, limit: pageSize, ...(status ? { status } : {}), ...(search.trim() ? { search: search.trim() } : {}),
       });
-      setRows(res.data?.data || []);
-      setTotal(res.data?.pagination?.totalItems || 0);
+      // The API client already returns the body: { success, data: [...], pagination }.
+      setRows(Array.isArray(res?.data) ? res.data : []);
+      setTotal(res?.pagination?.totalItems || 0);
     } catch (error) {
-      message.error(error?.response?.data?.message || 'Could not load enquiries.');
+      message.error(errorText(error, 'Could not load enquiries.'));
     } finally {
       setLoading(false);
     }
   }, [page, status, search]);
 
   useEffect(() => { load(); }, [load]);
+  // The accounts popup marks enquiries as sent; refresh the list when it does.
+  useEffect(() => {
+    const onChange = () => load();
+    window.addEventListener('bdmtiles:product-enquiry-changed', onChange);
+    return () => window.removeEventListener('bdmtiles:product-enquiry-changed', onChange);
+  }, [load]);
+  useEffect(() => {
+    financeService.getProductEnquirySettings()
+      .then((res) => setGroupLink(res?.data?.whatsappGroupLink || ''))
+      .catch(() => {});
+  }, []);
 
   const sendOnWhatsApp = async (row) => {
-    window.open(`https://wa.me/?text=${encodeURIComponent(buildEnquiryMessage(row))}`, '_blank', 'noopener,noreferrer');
+    const result = await sendEnquiryToWhatsApp(row, groupLink);
+    message.info(whatsappResultMessage(result), 6);
     try {
       await financeService.markProductEnquirySent(row._id);
-      message.success('Marked as sent');
       load();
     } catch (error) {
-      message.error(error?.response?.data?.message || 'Could not mark as sent.');
+      message.error(errorText(error, 'Could not mark as sent.'));
     }
+  };
+
+  const copyMessage = async (row) => {
+    if (await copyText(buildEnquiryMessage(row))) message.success('Message copied');
+    else message.error('Could not copy the message.');
   };
 
   const close = async (row) => {
@@ -76,7 +83,21 @@ export default function ProductEnquiries() {
       message.success('Enquiry closed');
       load();
     } catch (error) {
-      message.error(error?.response?.data?.message || 'Could not close the enquiry.');
+      message.error(errorText(error, 'Could not close the enquiry.'));
+    }
+  };
+
+  const saveLink = async () => {
+    setLinkSaving(true);
+    try {
+      const res = await financeService.saveProductEnquirySettings({ whatsappGroupLink: linkDraft.trim() });
+      setGroupLink(res?.data?.whatsappGroupLink || '');
+      message.success('WhatsApp group saved');
+      setLinkOpen(false);
+    } catch (error) {
+      message.error(errorText(error, 'Could not save the group link.'));
+    } finally {
+      setLinkSaving(false);
     }
   };
 
@@ -106,21 +127,38 @@ export default function ProductEnquiries() {
       title: 'Status', dataIndex: 'status', render: (v, r) => (
         <div>
           <Tag color={STATUS[v]?.color}>{STATUS[v]?.label || v}</Tag>
-          {v === 'sent' && r.sentBy?.name ? <div className="text-xs text-gray-500">by {r.sentBy.name}</div> : null}
+          {r.sentAt && r.sentBy?.name ? <div className="text-xs text-gray-500">WhatsApp by {r.sentBy.name}</div> : null}
         </div>
       ),
     },
     {
-      title: '', fixed: 'right', width: 220, render: (_, r) => (
+      title: 'Reply', width: 240, render: (_, r) => (r.reply?.repliedAt ? (
+        <div className="text-xs">
+          <Tag color={AVAILABILITY[r.reply.availability]?.color} className="mb-1">{AVAILABILITY[r.reply.availability]?.label}</Tag>
+          <div className="text-gray-700">{replyDetails(r.reply) || '-'}</div>
+          <div className="text-gray-400">
+            {r.reply.repliedBy?.name || ''} · {fmtTime(r.reply.repliedAt)}{r.replySeenAt ? ' · seen by SE' : ''}
+          </div>
+        </div>
+      ) : <span className="text-xs text-gray-400">Not answered</span>),
+    },
+    {
+      title: '', fixed: 'right', width: 330, render: (_, r) => (
         <div className="flex gap-2">
+          {r.status !== 'closed' ? (
+            <Button size="small" type="primary" icon={<MessageOutlined />} onClick={() => setReplyFor(r)}>
+              {r.reply?.repliedAt ? 'Edit reply' : 'Reply'}
+            </Button>
+          ) : null}
           {r.status !== 'closed' ? (
             <Button
               size="small" icon={<WhatsAppOutlined />} onClick={() => sendOnWhatsApp(r)}
               style={{ backgroundColor: '#25D366', borderColor: '#25D366', color: '#fff' }}
             >
-              Send on WhatsApp
+              Send to WhatsApp
             </Button>
           ) : null}
+          <Button size="small" icon={<CopyOutlined />} onClick={() => copyMessage(r)} title="Copy message" />
           {r.status !== 'closed' ? (
             <Popconfirm title="Close this enquiry?" onConfirm={() => close(r)}>
               <Button size="small">Close</Button>
@@ -135,7 +173,14 @@ export default function ProductEnquiries() {
     <div className="p-4">
       <Card
         title="Product Enquiries"
-        extra={<Button icon={<ReloadOutlined />} onClick={load}>Refresh</Button>}
+        extra={(
+          <div className="flex gap-2">
+            <Button icon={<SettingOutlined />} onClick={() => { setLinkDraft(groupLink); setLinkOpen(true); }}>
+              {groupLink ? 'WhatsApp group: set' : 'Set WhatsApp group'}
+            </Button>
+            <Button icon={<ReloadOutlined />} onClick={load}>Refresh</Button>
+          </div>
+        )}
       >
         <div className="mb-3 flex flex-wrap items-center gap-3">
           <Segmented
@@ -143,7 +188,8 @@ export default function ProductEnquiries() {
             onChange={(v) => { setPage(1); setStatus(v); }}
             options={[
               { label: 'Open', value: 'open' },
-              { label: 'Sent', value: 'sent' },
+              { label: 'On WhatsApp', value: 'sent' },
+              { label: 'Answered', value: 'answered' },
               { label: 'Closed', value: 'closed' },
               { label: 'All', value: '' },
             ]}
@@ -154,13 +200,34 @@ export default function ProductEnquiries() {
           />
         </div>
         <Table
-          rowKey="_id" size="small" loading={loading} dataSource={rows} columns={columns} scroll={{ x: 1000 }}
+          rowKey="_id" size="small" loading={loading} dataSource={rows} columns={columns} scroll={{ x: 1400 }}
           pagination={{ current: page, pageSize, total, showSizeChanger: false, onChange: setPage }}
         />
         <p className="mt-2 text-xs text-gray-500">
-          WhatsApp opens without a number: pick the group. The picture is sent as a link on the first line, so WhatsApp shows it as a preview.
+          {groupLink
+            ? 'Send to WhatsApp opens the saved group and copies the message: paste it (Ctrl+V) and send.'
+            : 'No WhatsApp group saved: Send to WhatsApp opens WhatsApp with the message and you pick the group.'}
+          {' '}The picture is sent as a link on the first line, so WhatsApp shows it as a preview.
         </p>
       </Card>
+
+      <EnquiryReplyModal enquiry={replyFor} open={!!replyFor} onClose={() => setReplyFor(null)} onReplied={load} />
+
+      <Modal
+        title="Accounts WhatsApp group" open={linkOpen} onCancel={() => setLinkOpen(false)}
+        onOk={saveLink} okText="Save" confirmLoading={linkSaving} destroyOnHidden
+      >
+        <div className="space-y-2 pt-2">
+          <div className="text-xs text-gray-500">
+            In WhatsApp open the group, then Group info → Invite via link → Copy link, and paste it here.
+            Leave empty to pick the group each time.
+          </div>
+          <Input
+            value={linkDraft} onChange={(e) => setLinkDraft(e.target.value)} allowClear
+            placeholder="https://chat.whatsapp.com/..."
+          />
+        </div>
+      </Modal>
     </div>
   );
 }

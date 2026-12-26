@@ -76,6 +76,7 @@ import NotificationInboxPage from './pages/system/NotificationInboxPage.jsx';
 import AccessPolicyPage from './pages/system/AccessPolicyPage.jsx';
 import DealerAppAccess from './pages/system/DealerAppAccess.jsx';
 import SystemHealth from './pages/system/SystemHealth.jsx';
+import StoreLocations from './pages/system/StoreLocations.jsx';
 import RolesPermissions from './pages/system/RolesPermissions.jsx';
 
 // Finance Pages
@@ -86,6 +87,7 @@ import VoucherEntry from './pages/finance/VoucherEntry.jsx';
 import CashBankBook from './pages/finance/CashBankBook.jsx';
 import CashHandover from './pages/finance/CashHandover.jsx';
 import ProductEnquiries from './pages/finance/ProductEnquiries.jsx';
+import MyEnquiries from './pages/sales/MyEnquiries.jsx';
 
 // Week 8 — Dispatch, Warehouse, CRM, Complaints, Approvals
 import DispatchPlanning from './pages/dispatch/DispatchPlanning.jsx';
@@ -220,16 +222,6 @@ const PlaceholderPage = ({ title }) => (
   </div>
 );
 
-const UnauthorizedPage = () => (
-  <div className="bg-white rounded-xl shadow-sm border border-gray-200">
-    <Result
-      status="403"
-      title="Access denied"
-      subTitle="Your account does not have permission to access this page."
-    />
-  </div>
-);
-
 const OrderViewPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -321,7 +313,9 @@ const App = () => {
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password/:token" element={<ResetPassword />} />
         <Route path="/change-password" element={<ChangePassword />} />
-        <Route path="/unauthorized" element={<UnauthorizedPage />} />
+        {/* Old /unauthorized links (bookmarks, refresh) go back to the dashboard; access
+            problems are now shown on the page itself. */}
+        <Route path="/unauthorized" element={<Navigate to="/dashboard" replace />} />
 
         {/* Dashboard */}
         <Route path="/dashboard"
@@ -346,6 +340,7 @@ const App = () => {
         <Route path="/system/roles" element={<ProtectedRoute requiredPermission="users.manage"><RolesPermissions /></ProtectedRoute>} />
         <Route path="/system/dealer-app-access" element={<ProtectedRoute requiredPermission="dealer.app.manage"><DealerAppAccess /></ProtectedRoute>} />
         <Route path="/system/health" element={<ProtectedRoute requiredPermission="system.management"><SystemHealth /></ProtectedRoute>} />
+        <Route path="/system/store-locations" element={<ProtectedRoute requiredRoles={['owner', 'super_admin', 'admin']}><StoreLocations /></ProtectedRoute>} />
 
         {/* Web Management (Storefront CMS) */}
         <Route path="/web-management/site-settings" element={<ProtectedRoute requiredPermission="webmanagement.manage"><SiteSettingsPage /></ProtectedRoute>} />
@@ -678,6 +673,8 @@ const App = () => {
           element={<ProtectedRoute requiredAnyPermissions={['finance.management', 'receipt.entry']}><VoucherEntry /></ProtectedRoute>} />
         <Route path="/finance/cash-handover"
           element={<ProtectedRoute requiredAnyPermissions={['cash.handover', 'finance.management']}><CashHandover /></ProtectedRoute>} />
+        <Route path="/sales/my-enquiries"
+          element={<ProtectedRoute requiredAnyPermissions={['product.enquiry.create', 'quotation.management']}><MyEnquiries /></ProtectedRoute>} />
         <Route path="/finance/product-enquiries"
           element={<ProtectedRoute requiredAnyPermissions={['product.enquiry.manage', 'finance.management']}><ProductEnquiries /></ProtectedRoute>} />
         <Route path="/finance/bank-account-master"
@@ -878,7 +875,8 @@ const App = () => {
         <Route path="/reports/profit-analysis/deviation-report" element={<ProtectedRoute requiredPermission="reports.profit"><BillWiseProfit /></ProtectedRoute>} />
 
         {/* Approval Workflow */}
-        <Route path="/approvals" element={<ProtectedRoute requiredAnyPermissions={['sales.order.approve', 'po.approve', 'finance.management', 'dealer.discounts', 'credit.note', 'debit.note', 'system.management']}><ApprovalWorkflow /></ProtectedRoute>} />
+        {/* Reviewers approve here; sales executives (quotation / enquiry rights) see their own documents read-only. */}
+        <Route path="/approvals" element={<ProtectedRoute allowRoles={['sales_executive']} requiredAnyPermissions={['sales.order.approve', 'po.approve', 'finance.management', 'dealer.discounts', 'credit.note', 'debit.note', 'system.management', 'quotation.management', 'product.enquiry.create']}><ApprovalWorkflow /></ProtectedRoute>} />
 
         {/* Fallback */}
         <Route path="/" element={<Navigate to="/dashboard" replace />} />

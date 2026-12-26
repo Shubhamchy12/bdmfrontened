@@ -249,8 +249,18 @@ export const AuthProvider = ({ children }) => {
     else localStorage.removeItem(ACTIVE_COMPANY_KEY);
     setActiveCompanyIdState(id);
     // Keep the viewed branches inside the chosen companies.
-    const options = branchesForCompany(id);
+    const options = branchesForCompany(id).filter((branch) => branch.status !== 'inactive');
     const optionIds = new Set(options.map(branchId));
+    // One company picked: switch straight to that company's branch, so the header
+    // never shows a branch of another company (or "All branches") after the change.
+    const chosen = id ? id.split(',') : [];
+    if (chosen.length === 1 && options.length) {
+      const current = viewBranchIds[0] === 'all' ? [] : (viewBranchIds.length ? viewBranchIds : [branchId(activeBranch)]);
+      const stillInside = current.length === 1 && optionIds.has(current[0]);
+      if (!stillInside) setActiveBranch(branchId(options[0]));
+      else setBranchEpoch((epoch) => epoch + 1);
+      return;
+    }
     // All branches: the server narrows to the chosen companies; just reload data.
     if (viewBranchIds[0] === 'all') {
       if (options.length && !optionIds.has(branchId(activeBranch))) {

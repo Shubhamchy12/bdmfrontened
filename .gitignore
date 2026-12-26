@@ -3,3 +3,6 @@ dist/
 .env
 *.log
 .DS_Store
+
+# Local overrides (e.g. API_PROXY_TARGET)
+*.local

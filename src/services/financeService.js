@@ -69,10 +69,16 @@ const financeService = {
   // Product enquiries (Sales Executive -> accounts)
   // silent: the quotation button shows its own "Already sent" for a 409.
   createProductEnquiry: (data) => api.post('/product-enquiries', data, { silent: true }),
-  getMyProductEnquiries: () => api.get('/product-enquiries/mine'),
+  // Polled by the quotation form every 15 s: no error toast when a check fails.
+  getMyProductEnquiries: () => api.get('/product-enquiries/mine', { silent: true }),
   getProductEnquiries: (params) => api.get('/product-enquiries', { params }),
   markProductEnquirySent: (id) => api.patch(`/product-enquiries/${id}/sent`),
   closeProductEnquiry: (id) => api.patch(`/product-enquiries/${id}/close`),
+  replyProductEnquiry: (id, data) => api.patch(`/product-enquiries/${id}/reply`, data),
+  getProductEnquiryHint: (id) => api.get(`/product-enquiries/${id}/hint`),
+  markProductEnquiryReplySeen: (id) => api.patch(`/product-enquiries/${id}/seen`, {}, { silent: true }),
+  getProductEnquirySettings: () => api.get('/product-enquiries/settings'),
+  saveProductEnquirySettings: (data) => api.put('/product-enquiries/settings', data),
 };
 
 export default financeService;

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Table, Button, Input, Select, Tag, Space, message, Modal, Row, Col, Card, Statistic, Tooltip } from 'antd';
 import { SearchOutlined, ReloadOutlined, EyeOutlined, PrinterOutlined, FileTextOutlined, SendOutlined, CloseCircleOutlined } from '@ant-design/icons';
 import salesService from '../../services/salesService.js';
-import getImageUrl from '../../utils/imageUrl.js';
+import { buildInvoicePrintHtml } from '../../utils/invoicePrint.js';
 import { ProductImage } from '../../components/ImageLightbox.jsx';
 
 const STATUS_COLORS = { draft: 'default', generated: 'blue', sent: 'green', cancelled: 'red' };
@@ -99,46 +99,20 @@ const InvoiceManager = () => {
 const InvoicePrintModal = ({ invoiceId, onClose }) => {
   const [inv, setInv] = useState(null);
   const [loading, setLoading] = useState(true);
-  const printRef = useRef(null);
 
   useEffect(() => {
     salesService.getInvoice(invoiceId).then(r => { if (r.success) setInv(r.data); })
       .catch(err => message.error(err.message)).finally(() => setLoading(false));
   }, [invoiceId]);
 
+  // Prints the Tax Invoice in the business's Tally layout (utils/invoicePrint.js).
   const handlePrint = () => {
-    if (!printRef.current) return;
+    if (!inv) return;
     const win = window.open('', '_blank');
-    win.document.write(`<html><head><title>Invoice ${inv.invoiceNumber}</title>
-    <style>
-      * { margin:0; padding:0; box-sizing:border-box; }
-      body { font-family:'Segoe UI',Arial,sans-serif; padding:20px; color:#333; font-size:11px; }
-      .inv-header { display:flex; justify-content:space-between; border-bottom:3px solid #1890ff; padding-bottom:12px; margin-bottom:14px; }
-      .company { font-size:18px; font-weight:bold; color:#1890ff; }
-      .company-sub { font-size:9px; color:#888; margin-top:2px; }
-      .inv-title { font-size:16px; font-weight:bold; text-align:right; text-transform:uppercase; }
-      .inv-meta { text-align:right; font-size:9px; color:#666; margin-top:4px; }
-      .info-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:14px; }
-      .info-box { padding:8px; border:1px solid #eee; border-radius:4px; }
-      .info-box .lbl { font-size:8px; color:#888; text-transform:uppercase; font-weight:600; }
-      .info-box .val { font-size:11px; font-weight:600; margin-top:1px; }
-      .info-box .sub { font-size:9px; color:#666; }
-      table { width:100%; border-collapse:collapse; margin:10px 0; }
-      th { background:#f5f5f5; padding:6px 8px; text-align:left; font-size:9px; text-transform:uppercase; color:#666; border-bottom:2px solid #ddd; }
-      td { padding:6px 8px; border-bottom:1px solid #f0f0f0; font-size:10px; vertical-align:middle; }
-      .prod-cell { display:flex; align-items:center; gap:6px; }
-      .prod-img { width:22px; height:22px; border-radius:2px; object-fit:cover; }
-      .totals { margin-left:auto; width:280px; margin-top:10px; }
-      .totals .row { display:flex; justify-content:space-between; padding:3px 0; font-size:11px; }
-      .totals .grand { font-size:13px; font-weight:bold; color:#1890ff; border-top:2px solid #1890ff; padding-top:6px; margin-top:4px; }
-      .words { margin-top:8px; font-size:10px; font-style:italic; color:#555; padding:6px; background:#f9f9f9; border-radius:3px; }
-      .terms { margin-top:14px; font-size:9px; color:#888; padding:8px; background:#f9f9f9; border-radius:3px; }
-      .footer { margin-top:30px; display:flex; justify-content:space-between; border-top:1px solid #eee; padding-top:12px; }
-      .sign { border-top:1px solid #555; width:130px; margin-top:35px; padding-top:3px; font-size:9px; color:#777; text-align:center; }
-      @media print { body { padding:12px; } }
-    </style></head><body>${printRef.current.innerHTML}</body></html>`);
+    if (!win) { message.error('Allow pop-ups to print the invoice.'); return; }
+    win.document.write(buildInvoicePrintHtml(inv));
     win.document.close();
-    setTimeout(() => { win.print(); win.close(); }, 500);
+    setTimeout(() => { win.focus(); win.print(); }, 600);
   };
 
   if (loading || !inv) return <Modal open onCancel={onClose} footer={null} title="Loading..."><div className="py-8 text-center text-gray-400">Loading invoice...</div></Modal>;
@@ -226,59 +200,6 @@ const InvoicePrintModal = ({ invoiceId, onClose }) => {
         {inv.amountInWords && <div className="text-[10px] italic text-gray-500 bg-gray-50 p-2 rounded">{inv.amountInWords}</div>}
       </div>
 
-      {/* Hidden print content */}
-      <div className="hidden">
-        <div ref={printRef}>
-          <div className="inv-header">
-            <div><div className="company">BDM TILES</div><div className="company-sub">BDM GRANIMARMO PRIVATE LIMITED · Tiles &amp; Building Materials</div></div>
-            <div><div className="inv-title">Tax Invoice</div><div className="inv-meta"><div><strong>{inv.invoiceNumber}</strong></div><div>Date: {new Date(inv.invoiceDate).toLocaleDateString('en-IN')}</div><div>SO: {inv.orderNumber || '—'}</div></div></div>
-          </div>
-          <div className="info-grid">
-            <div className="info-box"><div className="lbl">Bill To</div><div className="val">{inv.buyerName}</div><div className="sub">{inv.buyerAddress} {inv.buyerCity} {inv.buyerState}</div>{inv.buyerGstin && <div className="sub">GSTIN: {inv.buyerGstin}</div>}{inv.buyerPhone && <div className="sub">Ph: {inv.buyerPhone}</div>}</div>
-            <div className="info-box"><div className="lbl">Ship To</div><div className="val">{inv.deliveryAddress || inv.buyerAddress || 'Same as billing'}</div></div>
-          </div>
-          <table>
-            <thead><tr><th>#</th><th>Product</th><th>HSN</th><th>Qty</th><th>Boxes</th><th>Sqft</th><th>Rate</th><th>Disc</th><th>Taxable</th><th>GST</th><th style={{textAlign:'right'}}>Total</th></tr></thead>
-            <tbody>{inv.items?.map((item, i) => (
-              <tr key={i}>
-                <td>{i+1}</td>
-                <td><div className="prod-cell">{item.productImage && <img className="prod-img" src={getImageUrl(item.productImage)} />}<div><strong>{item.productName}</strong>{item.shade ? ` (${item.shade})` : ''}<br/><span style={{fontSize:'8px',color:'#999'}}>{item.productCode}</span></div></div></td>
-                <td>{item.hsnCode || '—'}</td>
-                <td>{item.quantity} {item.unit}</td>
-                <td>{item.boxes || item.quantity}</td>
-                <td>{item.sqft ? item.sqft.toFixed(1) : '—'}</td>
-                <td>₹{item.rate}</td>
-                <td>{item.discountAmount > 0 ? `₹${item.discountAmount}` : '—'}</td>
-                <td>₹{item.taxableAmount?.toLocaleString()}</td>
-                <td>{item.gstPercentage}%</td>
-                <td style={{textAlign:'right'}}><strong>₹{item.totalAmount?.toLocaleString()}</strong></td>
-              </tr>
-            ))}</tbody>
-          </table>
-          <div className="totals">
-            <div className="row"><span>Taxable Amount</span><span>₹{inv.taxableTotal?.toLocaleString()}</span></div>
-            {inv.totalDiscount > 0 && <div className="row"><span>Total Discount</span><span>-₹{inv.totalDiscount?.toLocaleString()}</span></div>}
-            {inv.isInterState ? (
-              <div className="row"><span>IGST ({inv.gstType === 'output' ? 'Output' : 'Input'})</span><span>₹{inv.totalIgst?.toFixed(2)}</span></div>
-            ) : (
-              <>
-                <div className="row"><span>CGST ({inv.gstType === 'output' ? 'Output' : 'Input'})</span><span>₹{inv.totalCgst?.toFixed(2)}</span></div>
-                <div className="row"><span>SGST ({inv.gstType === 'output' ? 'Output' : 'Input'})</span><span>₹{inv.totalSgst?.toFixed(2)}</span></div>
-              </>
-            )}
-            {inv.freightCharges > 0 && <div className="row"><span>Freight</span><span>₹{inv.freightCharges}</span></div>}
-            {inv.loadingCharges > 0 && <div className="row"><span>Loading</span><span>₹{inv.loadingCharges}</span></div>}
-            {inv.roundOff !== 0 && <div className="row"><span>Round Off</span><span>₹{inv.roundOff?.toFixed(2)}</span></div>}
-            <div className="row grand"><span>Grand Total</span><span>₹{inv.grandTotal?.toLocaleString()}</span></div>
-          </div>
-          {inv.amountInWords && <div className="words"><strong>Amount in Words:</strong> {inv.amountInWords}</div>}
-          {inv.termsAndConditions && <div className="terms"><strong>Terms &amp; Conditions:</strong> {inv.termsAndConditions}</div>}
-          <div className="footer">
-            <div className="sign">Receiver's Signature</div>
-            <div className="sign">For BDM TILES<br/>Authorized Signatory</div>
-          </div>
-        </div>
-      </div>
     </Modal>
   );
 };

@@ -1,6 +1,10 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { Plus, Search, Trash2, Package, Eye, Edit2, X, ChevronDown, RotateCcw, Layers, CheckCircle, XCircle, ChevronLeft, ChevronRight, Download, Lock, Users, Globe, Upload, Ban, Printer } from 'lucide-react'
 import { PM_TABLE_CSS } from '../../../components/products/productTableStyles.js'
+import {
+  ALL_COLUMNS, LOCKED_COLUMNS, COL_LABEL, COL_ALIGN, DEFAULT_COLS,
+  creatorTypeOf, creatorLabelOf, renderProductCell, renderLocationCell,
+} from '../../../components/products/productColumns.jsx'
 import { useNavigate } from 'react-router-dom'
 import usePermissions, { MODULES, productApi, companyApi } from './productApi'
 import { useAuth } from '../../../context/AuthContext.jsx'
@@ -31,29 +35,7 @@ function calcSqftPerBox(size, pcsPerBox) {
 const UNITS      = ['Sq Ft','Sq Mtr','Piece','Box','Nos']
 const GST_OPTS   = ['0','5','12','18','28']
 
-function creatorTypeOf(product = {}) {
-  if (product.created_by_type) return product.created_by_type
-
-  const creatorRole = String(product.created_by?.role || '').toLowerCase()
-  if (creatorRole.includes('retail')) return 'Retailer'
-  if (creatorRole.includes('whole')) return 'Wholesaler'
-  if (creatorRole.includes('admin')) return 'Admin'
-
-  const companyType = String(product.company_id?.biz_type || '').toLowerCase()
-  if (companyType.includes('retail')) return 'Retailer'
-  if (companyType.includes('whole')) return 'Wholesaler'
-
-  // RPD is a reliable RetailerApp legacy prefix. PRD is shared by Admin and
-  // Wholesaler creation flows, so it must never be used to infer Admin.
-  if (String(product.code || '').toUpperCase().startsWith('RPD-')) return 'Retailer'
-  return 'Unknown'
-}
-
-function creatorLabelOf(product = {}) {
-  const type = creatorTypeOf(product)
-  const name = String(product.created_by?.name || '').trim()
-  return name ? `${type} · ${name}` : type
-}
+// creatorTypeOf / creatorLabelOf live in components/products/productColumns.jsx (shared).
 
 const EMPTY_FORM = {
   code:'', name:'', alias:'', description:'', hsn_code:'',
@@ -77,6 +59,10 @@ function imgUrl(p) {
   if (!p) return null
   return resolveUploadUrl(p)
 }
+
+// "KCT-3 BDM-134" -> code "BDM-134", location "KCT-3". Shared with the quotation product browser.
+import { splitProductCode } from '../../../utils/productCode.js'
+export { splitProductCode }
 
 // ── Generate & print full product details sheet ───────────────
 function downloadProduct(p) {
@@ -209,7 +195,7 @@ function downloadProduct(p) {
   <table>
     ${row('Brand',          v(p.brand_name)       || v(p.brand_id?.name))}
     ${row('Category',       v(p.category_name)    || v(p.category_id?.name))}
-    ${row('Sub-Category',   v(p.sub_category_name)|| v(p.sub_category_id?.name))}
+    ${row('Uses',           v(p.sub_category_name)|| v(p.sub_category_id?.name) || v(p.application))}
     ${row('Unit',           v(p.unit))}
     ${row('GST %',          p.gst_percent ? p.gst_percent + '%' : null)}
     ${row('HSN Code',       v(p.hsn_code))}
@@ -301,7 +287,7 @@ ${(p.image_urls||[]).filter(Boolean).length > 0 ? `
 </div>` : ''}
 
 <div class="footer">
-  <span>Product Code: ${v(p.code) || '-'}  |  Brand: ${v(p.brand_name) || '-'}  |  Category: ${v(p.category_name) || '-'}</span>
+  <span>Product Code: ${v(p.code) || '-'}  |  Brand: ${v(p.brand_name) || v(p.brand_id?.name) || '-'}  |  Category: ${v(p.category_name) || v(p.category_id?.name) || '-'}  |  Uses: ${v(p.sub_category_name) || v(p.sub_category_id?.name) || v(p.application) || '-'}</span>
   <span>${p.created_at ? 'Created: ' + new Date(p.created_at).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}) : ''}</span>
 </div>
 
@@ -1648,6 +1634,8 @@ function maskProductForColumns(p, allowed) {
   if (!has('owner') && !has('ownerCode') && !has('ownerType')) out.company_id = null
   if (!has('brand')) { out.brand_name = ''; out.brand_id = null }
   if (!has('category')) { out.category_name = ''; out.category_id = null }
+  // The "Uses" column covers the sub-category and the application area.
+  const usesValue = has('subcategory') ? (p.application || '') : ''
   if (!has('subcategory')) { out.sub_category_name = ''; out.sub_category_id = null }
   if (!has('collection')) out.collection = ''
   if (!has('size')) out.size = ''
@@ -1663,7 +1651,7 @@ function maskProductForColumns(p, allowed) {
   if (!has('mrp')) out.mrp = 0
   if (!has('purchase')) { out.purchase_price = 0; out.purchase_rate = 0 }
   Object.assign(out, {
-    color: '', application: '', anti_skid: '', origin: '', manufacturer: '', barcode: '', design: '',
+    color: '', application: usesValue, anti_skid: '', origin: '', manufacturer: '', barcode: '', design: '',
     attributes: {}, min_stock_level: null, reorder_level: null,
   })
   return out
@@ -1882,7 +1870,7 @@ export function ProductViewModal({ product: rawProduct, loading, onClose, onEdit
                 {show('addedBy') && <Field label="Added By"      value={creatorLabelOf(p)} highlight />}
                 {show('brand') && <Field label="Brand"         value={v(p.brand_name)    || v(p.brand_id?.name)} showEmpty />}
                 {show('category') && <Field label="Category"      value={v(p.category_name) || v(p.category_id?.name)} showEmpty />}
-                {show('subcategory') && <Field label="Sub-Category"  value={v(p.sub_category_name) || v(p.sub_category_id?.name)} showEmpty />}
+                {show('subcategory') && <Field label="Uses"  value={v(p.sub_category_name) || v(p.sub_category_id?.name) || v(p.application)} showEmpty />}
                 {show('unit') && <Field label="Unit"          value={v(p.unit)} showEmpty />}
                 {show('gst') && <Field label="GST %"         value={p.gst_percent != null ? `${p.gst_percent}%` : null} showEmpty />}
                 {show('hsn') && <Field label="HSN Code"      value={v(p.hsn_code)} showEmpty />}
@@ -2556,41 +2544,10 @@ function ProductAccessModal({ product, onClose, onSaved, onError }) {
 // ══════════════════════════════════════════════════════════════
 // MAIN PAGE
 // ══════════════════════════════════════════════════════════════
-const ALL_COLUMNS = [
-  { key:'image',      label:'Image' },
-  { key:'code',       label:'Product Code' },
-  { key:'name',       label:'Product Name' },
-  { key:'owner',      label:'Owner' },
-  { key:'ownerCode',  label:'Owner Code' },
-  { key:'ownerType',  label:'Owner Type' },
-  { key:'addedBy',    label:'Added By (User)' },
-  { key:'brand',      label:'Brand' },
-  { key:'category',   label:'Category' },
-  { key:'subcategory', label:'Uses' },
-  { key:'collection', label:'Collection' },
-  { key:'size',       label:'Size' },
-  { key:'finish',     label:'Finish' },
-  { key:'surface',    label:'Surface' },
-  { key:'thickness',  label:'Thickness' },
-  { key:'tileType',   label:'Type' },
-  { key:'grade',      label:'Grade' },
-  { key:'packing',    label:'Packing' },
-  { key:'unit',       label:'Unit' },
-  { key:'gst',        label:'GST %' },
-  { key:'hsn',        label:'HSN Code' },
-  { key:'mrp',        label:'MRP' },
-  { key:'purchase',   label:'Purchase Price' },
-  { key:'retail',     label:'Retail Rate' },
-  { key:'wholesale',  label:'Wholesale Rate' },
-  { key:'status',     label:'Status' },
-]
-// Always visible to sales executives (and not switchable in the owner's dialog). Mirrors
-// `locked` in BDMTILES-Backend/config/productColumns.js. The Actions/View column is not a
-// data column, so it is always rendered.
-export const LOCKED_COLUMNS = ['code', 'name']
-const COL_LABEL = Object.fromEntries(ALL_COLUMNS.map(c => [c.key, c.label]))
-const COL_ALIGN = { packing:'center', unit:'center', gst:'center', mrp:'right', purchase:'right', retail:'right', wholesale:'right' }
-const DEFAULT_COLS = ['image','code','name','owner','brand','category','subcategory','size','finish','unit','gst','mrp','status']
+// Columns (list, labels, alignment, defaults, sales-executive locked set) and their cell
+// values are shared with the quotation product browser so both tables stay the same.
+// The Actions/View column is not a data column, so it is always rendered.
+export { LOCKED_COLUMNS }
 
 export default function ProductManagement({
   products = [], categories = [], subCategories = [], brands = [], warehouses = [],
@@ -2818,16 +2775,16 @@ export default function ProductManagement({
     for (const p of catalogProducts) {
       const id = brandIdOfProduct(p) || UNASSIGNED
       counts.set(id, (counts.get(id) || 0) + 1)
-      if (id !== UNASSIGNED && !names.has(id)) names.set(id, p.brand_id?.name || p.brand_name || 'Unknown company')
+      if (id !== UNASSIGNED && !names.has(id)) names.set(id, p.brand_id?.name || p.brand_name || 'Unknown brand')
     }
     const isBdm = (n) => /^bdm\b/i.test(String(n || '').trim())
-    const opts = [...counts.keys()].filter(id => id !== UNASSIGNED).map(id => ({ value: id, name: names.get(id) || 'Unknown company', count: counts.get(id) }))
+    const opts = [...counts.keys()].filter(id => id !== UNASSIGNED).map(id => ({ value: id, name: names.get(id) || 'Unknown brand', count: counts.get(id) }))
     opts.sort((a, b) => (isBdm(b.name) - isBdm(a.name)) || a.name.localeCompare(b.name))
     // BDM is listed even before it has products, because it is the default view.
     const bdmBrand = brands.find(b => isBdm(b.name))
     if (bdmBrand && !opts.some(o => o.value === String(bdmBrand._id || bdmBrand.id))) opts.unshift({ value: String(bdmBrand._id || bdmBrand.id), name: bdmBrand.name, count: 0 })
-    if (counts.get(UNASSIGNED)) opts.push({ value: UNASSIGNED, name: 'Unassigned (no company)', count: counts.get(UNASSIGNED) })
-    if (opts.length) opts.unshift({ value: ALL_COMPANIES, name: 'All Companies', count: catalogProducts.length })
+    if (counts.get(UNASSIGNED)) opts.push({ value: UNASSIGNED, name: 'Unassigned (no brand)', count: counts.get(UNASSIGNED) })
+    if (opts.length) opts.unshift({ value: ALL_COMPANIES, name: 'All Brands', count: catalogProducts.length })
     return opts
   }, [companyView, brands, catalogProducts]) // eslint-disable-line react-hooks/exhaustive-deps
   // Default: BDM. If the chosen company disappears (e.g. its last product deleted), go back to BDM.
@@ -3207,23 +3164,23 @@ export default function ProductManagement({
       {/* Company selector: one company's products at a time */}
       {companyView && (
         <div className="card" data-testid="company-bar" style={{ marginBottom: 14, padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', borderLeft: '4px solid #FF5F03' }}>
-          <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Company</span>
+          <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Brand</span>
           <select
-            aria-label="Company"
+            aria-label="Brand"
             value={company}
             onChange={e => setCompany(e.target.value)}
             disabled={!companyOptions.length}
             style={{ minWidth: 260, height: 36, padding: '0 10px', borderRadius: 8, border: '1.5px solid #FF5F03', fontSize: 14, fontWeight: 700, color: 'var(--text)', background: '#FFF7F2', cursor: 'pointer' }}
           >
-            {!companyOptions.length && <option value="">No company yet</option>}
+            {!companyOptions.length && <option value="">No brand yet</option>}
             {companyOptions.map(o => <option key={o.value} value={o.value}>{o.name} ({o.count})</option>)}
           </select>
           <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
             {showingAllCompanies
-              ? <>Showing <b style={{ color: 'var(--text)' }}>all companies</b>: {selectedCompany?.count || 0} products from {companyOptions.length - 1} compan{companyOptions.length - 1 === 1 ? 'y' : 'ies'}.</>
+              ? <>Showing <b style={{ color: 'var(--text)' }}>all brands</b>: {selectedCompany?.count || 0} products from {companyOptions.length - 1} brand{companyOptions.length - 1 === 1 ? '' : 's'}.</>
               : selectedCompany
-              ? <>Showing only <b style={{ color: 'var(--text)' }}>{selectedCompany.name}</b> products: {selectedCompany.count}.{companyOptions.length > 2 ? ` ${companyOptions.length - 2} other compan${companyOptions.length - 2 === 1 ? 'y is' : 'ies are'} hidden.` : ''}</>
-              : 'Add or import products to see them here, company by company.'}
+              ? <>Showing only <b style={{ color: 'var(--text)' }}>{selectedCompany.name}</b> products: {selectedCompany.count}.{companyOptions.length > 2 ? ` ${companyOptions.length - 2} other brand${companyOptions.length - 2 === 1 ? ' is' : 's are'} hidden.` : ''}</>
+              : 'Add or import products to see them here, brand by brand.'}
           </span>
           {companyOptions.length > 2 && (
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginLeft: 'auto' }}>
@@ -3549,7 +3506,8 @@ export default function ProductManagement({
 
         {(() => {
           // Each field is its own column, rendered in the user-chosen order.
-          const colCount = 2 + columnOrder.length + 1 // checkbox + # + chosen cols + actions
+          // checkbox + # + chosen cols (+ Location next to Product Code) + actions
+          const colCount = 2 + columnOrder.length + (columnOrder.includes('code') ? 1 : 0) + 1
           return (
         <div className="table-wrap pm-compact">
           <table>
@@ -3565,7 +3523,7 @@ export default function ProductManagement({
                   />
                 </th>
                 <th>#</th>
-                {columnOrder.map(key => (
+                {columnOrder.map(key => [
                   <th key={key} className={COL_ALIGN[key] === 'right' ? 'col-right' : undefined}
                       style={{
                         ...(COL_ALIGN[key] === 'center' ? { textAlign:'center' } : {}),
@@ -3579,8 +3537,10 @@ export default function ProductManagement({
                       title="Drag to resize column"
                       style={{ position:'absolute', top:0, right:0, width:7, height:'100%', cursor:'col-resize', zIndex:3 }}
                     />
-                  </th>
-                ))}
+                  </th>,
+                  // The location part of the code gets its own column right after Product Code.
+                  key === 'code' ? <th key="code-location" style={{ textAlign:'center' }}>Location</th> : null,
+                ])}
                 <th className="col-right">Actions</th>
               </tr>
             </thead>
@@ -3600,7 +3560,9 @@ export default function ProductManagement({
                 const creatorName = String(p.created_by?.name || '').trim()
                 const brandName = p.brand_name || p.brand_id?.name || ''
                 const catName   = p.category_name || p.category_id?.name || ''
-                const subName   = p.sub_category_name || p.sub_category_id?.name || ''
+                // "Uses" column: the sub-category, else the product's Uses / application area
+                // (imported "Uses" values are stored as applicationArea).
+                const subName   = p.sub_category_name || p.sub_category_id?.name || p.application || ''
                 // Compact size like 600x1200x9MM (no spaces, lowercase x, MM suffix)
                 const sizeVal = p.size
                   ? String(p.size).trim().replace(/\s+/g, '').replace(/[×xX*]/g, 'x').replace(/mm$/i, '').replace(/[^0-9x.]/gi, '').replace(/x+$/,'') + 'MM'
@@ -3638,41 +3600,6 @@ export default function ProductManagement({
                       }
                       let content
                       switch (key) {
-                        case 'image':
-                          content = thumb
-                            ? <img className="pm-thumb" src={imgUrl(thumb)} alt=""/>
-                            : <div className="pm-thumb" style={{ background:'var(--bg)', display:'flex', alignItems:'center', justifyContent:'center' }}><Package size={14} style={{ color:'var(--text-light)' }}/></div>
-                          break
-                        case 'code':   content = <span className="pm-code">{p.code || '—'}</span>; break
-                        case 'name':   content = <span className="pm-name">{p.name || '—'}</span>; break
-                        case 'owner':  content = <span className="pm-box" style={{ maxWidth:150, overflow:'hidden', textOverflow:'ellipsis', display:'inline-block' }} title={owner?.name || (p.is_platform_product ? '' : 'Own company')}>{owner?.name || (p.is_platform_product ? '—' : 'Own company')}</span>; break
-                        case 'ownerCode':  content = boxOr(owner?.company_code); break
-                        case 'ownerType':  content = boxOr(owner?.biz_type); break
-                        case 'addedBy':    content = boxOr(creatorName || (addedBy !== 'Unknown' ? addedBy : '')); break
-                        case 'brand':      content = boxOr(brandName); break
-                        case 'category':   content = boxOr(catName); break
-                        case 'subcategory': content = boxOr(subName); break
-                        case 'collection': content = boxOr(p.collection); break
-                        case 'size':
-                          content = sizeVal
-                            ? <span className="pm-box pm-size">{sizeVal.split('x').map((part, pi, arr) => (
-                                <span key={pi}>{part}{pi < arr.length - 1 && <span className="pm-x">x</span>}</span>
-                              ))}</span>
-                            : dash
-                          break
-                        case 'finish':     content = boxOr(p.finish); break
-                        case 'surface':    content = boxOr(p.surface); break
-                        case 'thickness':  content = boxOr(p.thickness); break
-                        case 'tileType':   content = boxOr(p.tile_type); break
-                        case 'grade':      content = boxOr(p.grade); break
-                        case 'packing':    content = boxOr(packing); break
-                        case 'unit':       content = boxOr(p.unit); break
-                        case 'gst':        content = boxOr(p.gst_percent != null ? `${p.gst_percent}%` : ''); break
-                        case 'hsn':        content = boxOr(p.hsn_code); break
-                        case 'mrp':        content = fmtP(p.mrp) !== '—' ? <span className="pm-box">{fmtP(p.mrp)}</span> : dash; break
-                        case 'purchase':   content = fmtP(p.purchase_price || p.purchase_rate) !== '—' ? <span className="pm-box">{fmtP(p.purchase_price || p.purchase_rate)}</span> : dash; break
-                        case 'retail':     content = fmtP(p.retail_rate) !== '—' ? <span className="pm-box">{fmtP(p.retail_rate)}</span> : dash; break
-                        case 'wholesale':  content = fmtP(p.wholesale_rate) !== '—' ? <span className="pm-box">{fmtP(p.wholesale_rate)}</span> : dash; break
                         case 'status': {
                           const active = p.is_active !== false
                           const canToggle = mode !== 'external' && mayEdit && canManageProduct(p)
@@ -3699,7 +3626,15 @@ export default function ProductManagement({
                           )
                           break
                         }
-                        default:           content = dash
+                        // Every other column: the shared cell, same as the quotation product browser.
+                        default:           content = renderProductCell(key, p, { CheckIcon: CheckCircle, CrossIcon: XCircle })
+                      }
+                      if (key === 'code') {
+                        // "KCT-3 BDM-134" -> Location "KCT-3", Product Code "BDM-134" (two cells).
+                        return [
+                          <td key="code" {...tdProps}>{content}</td>,
+                          <td key="code-location" style={{ textAlign:'center' }}>{renderLocationCell(p)}</td>,
+                        ]
                       }
                       return <td key={key} {...tdProps}>{content}</td>
                     })}

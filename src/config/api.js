@@ -117,6 +117,20 @@ const NO_AUTO_REFRESH_PATHS = [
 // global settings.
 const BRANCH_FREE_WRITE_PATHS = [
   '/auth/',
+  // Customer Master has no branch; this only copies customers from accepted quotations.
+  '/customers/sync-from-quotations',
+  // GSTR-9 filing dates are global GST settings.
+  '/sales-returns/gst-settings',
+  // Store locations for customer distance are one global setting.
+  '/quotations/base-location',
+  // Photo search only reads products; it writes nothing.
+  '/quotations/search-by-image',
+  // Product enquiry actions on an existing enquiry (reply, WhatsApp sent, close, seen)
+  // and the WhatsApp group setting. The enquiry already carries its branch and the
+  // backend matches it within every branch the user can see, so accounts can work
+  // with All companies / All branches selected. Creating an enquiry
+  // (POST /product-enquiries, no trailing slash) still needs one branch.
+  '/product-enquiries/',
   '/me',
   '/notifications',
   '/users',
@@ -170,6 +184,19 @@ const api = axios.create({
   },
 });
 
+// Writes on an existing record that carries its own branch; with several branches in
+// the header they are sent with the viewed branches instead of the working branch.
+const RECORD_SCOPED_WRITE_PATHS = ['/product-enquiries/'];
+const setViewScopeHeaders = (config, viewBranches, activeBranchId) => {
+  if (viewBranches === 'all') {
+    config.headers['X-Branch-Id'] = 'all';
+    const companies = localStorage.getItem('bdmtiles_active_company');
+    if (companies) config.headers['X-Company-Id'] = companies;
+  } else {
+    config.headers['X-Branch-Id'] = viewBranches.includes(',') ? viewBranches : activeBranchId;
+  }
+};
+
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('bdmtiles_token');
@@ -200,7 +227,14 @@ api.interceptors.request.use(
           error.response = { status: 400, data: { message: error.message, code: 'BRANCH_NOT_SELECTED' } };
           return Promise.reject(error);
         }
-        config.headers['X-Branch-Id'] = activeBranchId;
+        if (viewingMany && RECORD_SCOPED_WRITE_PATHS.some((path) => url.startsWith(path))) {
+          // Acting on an existing record that already has its branch (e.g. replying to an
+          // enquiry from another branch): send the same branches the list was read with,
+          // so the backend finds the record in whichever of them it lives.
+          setViewScopeHeaders(config, viewBranches, activeBranchId);
+        } else {
+          config.headers['X-Branch-Id'] = activeBranchId;
+        }
       } else if (viewBranches === 'all') {
         config.headers['X-Branch-Id'] = 'all';
         // Companies narrow "All branches" to their own branches.

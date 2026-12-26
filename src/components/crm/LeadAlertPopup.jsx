@@ -82,6 +82,8 @@ export default function LeadAlertPopup() {
 
   const addLead = useCallback((lead) => {
     if (!lead?._id || String(lead.assignedTo?._id || lead.assignedTo || '') !== String(userId)) return;
+    // A lead the executive created is theirs from the start: no "assigned to you" alarm.
+    if (String(lead.createdBy?._id || lead.createdBy || '') === String(userId) && Number(lead.assignmentVersion || 1) <= 1) return;
     if (readSeen(userId).has(alertKey(lead))) return;
     setQueue((q) => (q.some((l) => String(l._id) === String(lead._id)) ? q : [...q, lead]));
     if (document.visibilityState === 'hidden' && 'Notification' in window && Notification.permission === 'granted') {

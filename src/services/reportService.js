@@ -3,6 +3,9 @@ import api from '../config/api.js';
 const reportService = {
   getDashboard: (params = {}) => api.get('/reports/dashboard', { params }),
   getCompanyComparison: (params = {}) => api.get('/reports/dashboard/companies', { params }),
+  // Sales executive's own numbers: today/pending quotations, orders, sales, collection.
+  getSeDashboard: () => api.get('/reports/dashboard/se'),
+  getSeCustomers: () => api.get('/reports/dashboard/se/customers'),
   getSalesReport: (params) => api.get('/reports/sales', { params }),
   getPurchaseReport: (params) => api.get('/reports/purchase', { params }),
   getInventoryReport: (params) => api.get('/reports/inventory', { params }),

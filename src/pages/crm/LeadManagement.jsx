@@ -14,7 +14,6 @@ import { FiTarget, FiTrendingUp } from 'react-icons/fi';
 import dayjs from 'dayjs';
 import crmService from '../../services/crmService.js';
 import api from '../../config/api.js';
-import ModuleRecycleBin from '../../components/ModuleRecycleBin.jsx';
 import { useConfirm } from '../../components/ConfirmModal.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { subscribeToLeadEvents } from '../../services/leadEventStream.js';
@@ -294,7 +293,6 @@ const LeadManagement = () => {
           </div>
         </div>
         <Space size="middle">
-          <ModuleRecycleBin module="lead" title="Deleted Leads" onRestore={fetchLeads} />
           {canCreate && <Button type="primary" icon={<PlusOutlined />} style={{ backgroundColor: '#FF5F03', borderColor: '#FF5F03' }} onClick={() => setShowCreate(true)}>New Lead</Button>}
         </Space>
       </div>

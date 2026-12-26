@@ -95,6 +95,15 @@ export function buildQuotationPrintHtml(q) {
 
   const kv = (label, value) => (value ? `<div><span class="k">${esc(label)}:</span> ${esc(value)}</div>` : '');
 
+  // The PDF shows no discount and no GST, so each line shows its final price per unit
+  // (amount / qty): Qty x Rate = Amount, and the per-piece / per-sq.ft rates follow from it.
+  const finalRate = (item) => (num(item.quantity) > 0 ? num(item.totalAmount) / num(item.quantity) : num(item.rate));
+  // Product picture: the one saved on the line, else the product's first image.
+  const imageOf = (item) => {
+    const p = item.product && typeof item.product === 'object' ? item.product : {};
+    const src = item.productImage || (Array.isArray(p.images) ? p.images.find(Boolean) : '') || '';
+    return src ? getImageUrl(src) : '';
+  };
   // Sq.ft for a line: stored item.sqft, else boxes x SQFT / BOX, else the qty itself when the unit is sq.ft.
   const sqftInfo = (item) => {
     const p = item.product && typeof item.product === 'object' ? item.product : {};
@@ -103,27 +112,41 @@ export function buildQuotationPrintHtml(q) {
     const isSqftUnit = ['sqft', 'sft', 'squarefeet', 'squarefoot'].includes(unit);
     let sqft = num(item.sqft);
     if (!(sqft > 0)) sqft = isSqftUnit ? num(item.quantity) : (perBox > 0 ? num(item.quantity) * perBox : 0);
-    const ratePerSqft = isSqftUnit ? num(item.rate) : (perBox > 0 ? num(item.rate) / perBox : 0);
+    const rate = finalRate(item);
+    const ratePerSqft = isSqftUnit ? rate : (perBox > 0 ? rate / perBox : 0);
     return { sqft, ratePerSqft, perBox };
   };
   const totalSqft = items.reduce((s, i) => s + sqftInfo(i).sqft, 0);
+  // Piece and sq.ft prices are printed only when the customer asked for them
+  // (the "Show Pc / Box price" / "Show Sq.ft price" buttons on the quotation).
+  const showPc = q.priceDisplay?.pcPrice === true;
+  const showSqft = q.priceDisplay?.sqftPrice === true;
+  const pcInfo = (item) => {
+    const p = item.product && typeof item.product === 'object' ? item.product : {};
+    const perBox = packOf(p).pcsPerBox;
+    return perBox > 0
+      ? { pcs: num(item.quantity) * perBox, ratePerPc: finalRate(item) / perBox, perBox }
+      : { pcs: 0, ratePerPc: 0, perBox: 0 };
+  };
 
   const rows = items.map((item, idx) => {
     const p = item.product && typeof item.product === 'object' ? item.product : {};
     const { sqft, ratePerSqft, perBox } = sqftInfo(item);
+    const pc = pcInfo(item);
     const sub = joinParts([p.tileSize, p.finish, item.shade, p.brand?.name], ' · ');
-    const lineDisc = Math.max(0, num(item.rate) * num(item.quantity) - num(item.taxableAmount));
+    const img = imageOf(item);
     return `<tr>
       <td class="c">${idx + 1}</td>
-      <td>${esc(item.productCode || p.productCode)}</td>
+      <td class="c">${img ? `<img class="pimg" src="${esc(img)}" alt="" crossorigin="anonymous" onerror="this.style.display='none'">` : '<div class="pimg none"></div>'}</td>
+      <td class="b">${esc(item.productCode || p.productCode)}</td>
       <td><div class="pn">${esc(item.productName || p.itemName)}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</td>
-      <td class="c">${esc(p.hsnCode || item.hsnCode)}</td>
       <td class="r">${qty(item.quantity)}</td>
       <td class="c">${esc(item.unit)}</td>
-      <td class="r">${sqft > 0 ? qty(Math.round(sqft * 100) / 100) : '-'}${perBox > 0 ? `<div class="sub">${qty(perBox)} / box</div>` : ''}</td>
-      <td class="r">${money(item.rate)}</td>
-      <td class="r">${ratePerSqft > 0 ? money(ratePerSqft) : '-'}</td>
-      <td class="r">${lineDisc > 0 ? money(lineDisc) : '-'}</td>
+      ${showPc ? `<td class="r">${pc.pcs > 0 ? qty(Math.round(pc.pcs * 100) / 100) : '-'}${pc.perBox > 0 ? `<div class="sub">${qty(pc.perBox)} / box</div>` : ''}</td>` : ''}
+      ${showSqft ? `<td class="r">${sqft > 0 ? qty(Math.round(sqft * 100) / 100) : '-'}${perBox > 0 ? `<div class="sub">${qty(perBox)} / box</div>` : ''}</td>` : ''}
+      <td class="r">${money(finalRate(item))}</td>
+      ${showPc ? `<td class="r">${pc.ratePerPc > 0 ? money(pc.ratePerPc) : '-'}</td>` : ''}
+      ${showSqft ? `<td class="r">${ratePerSqft > 0 ? money(ratePerSqft) : '-'}</td>` : ''}
       <td class="r b">${money(item.totalAmount)}</td>
     </tr>`;
   }).join('');
@@ -159,6 +182,9 @@ export function buildQuotationPrintHtml(q) {
   table.items tr { page-break-inside: avoid; }
   .c { text-align: center; } .r { text-align: right; white-space: nowrap; } .b { font-weight: 700; }
   .pn { font-weight: 700; } .sub { font-size: 7.5pt; color: #666; }
+  .pimg { width: 48px; height: 48px; object-fit: cover; border: 1px solid #ddd; border-radius: 3px; display: block; margin: 0 auto; }
+  .pimg.none { background: #f3f3f3; }
+  table.items td.c { vertical-align: middle; }
   .below { display: flex; gap: 14px; margin-top: 10px; page-break-inside: avoid; }
   .left { flex: 1.2; } .right { flex: 1; }
   .sec { margin-bottom: 8px; } .sec h4 { font-size: 8pt; text-transform: uppercase; color: #FF5F03; margin-bottom: 2px; }
@@ -177,7 +203,6 @@ export function buildQuotationPrintHtml(q) {
     <div class="small"><strong>${esc(joinParts([branch.name, branch.branchCode ? `(${branch.branchCode})` : ''], ' '))}</strong></div>
     ${branchAddress ? `<div class="small">${esc(branchAddress)}</div>` : ''}
     <div class="small">${esc(joinParts([phone ? `Ph: ${phone}` : '', email ? `Email: ${email}` : '', website], '  |  '))}</div>
-    <div class="small">${esc(joinParts([gstin ? `GSTIN: ${gstin}` : '', pan ? `PAN: ${pan}` : ''], '  |  '))}</div>
   </div></div>
   <div class="doc">
     <div class="t">QUOTATION</div>
@@ -194,8 +219,7 @@ export function buildQuotationPrintHtml(q) {
     ${kv('Contact', q.customerName && q.customerName !== billName ? q.customerName : dealer.ownerName)}
     ${kv('Mobile', mobile)}${kv('Email', customerEmail)}
     ${billAddress ? `<div>${lines(billAddress)}</div>` : ''}
-    ${kv('GSTIN', dealer.gstin)}${kv('Customer Type', customerType ? customerType.charAt(0).toUpperCase() + customerType.slice(1) : '')}
-    ${kv('Place of Supply', placeOfSupply)}
+    ${kv('Customer Type', customerType ? customerType.charAt(0).toUpperCase() + customerType.slice(1) : '')}
   </div>
   ${showShip ? `<div class="box"><h4>Ship To / Delivery</h4>
     <div class="nm">${esc(billName)}</div>
@@ -205,9 +229,10 @@ export function buildQuotationPrintHtml(q) {
 </div>
 <table class="items">
   <thead><tr>
-    <th style="width:4%">S.No</th><th style="width:9%">Product Code</th><th>Product Name / Description</th><th style="width:7%">HSN</th>
-    <th style="width:6%">Qty</th><th style="width:5%">Unit</th><th style="width:8%">Sq.ft</th><th style="width:9%">Rate</th>
-    <th style="width:8%">Rate / Sq.ft</th><th style="width:7%">Disc.</th><th style="width:11%">Amount</th>
+    <th style="width:4%">S.No</th><th style="width:10%">Image</th><th style="width:11%">Product Code</th><th>Product Name / Description</th>
+    <th style="width:6%">Qty</th><th style="width:5%">Unit</th>
+    ${showPc ? '<th style="width:7%">Pcs</th>' : ''}${showSqft ? '<th style="width:8%">Sq.ft</th>' : ''}<th style="width:9%">Rate</th>
+    ${showPc ? '<th style="width:8%">Rate / Pc</th>' : ''}${showSqft ? '<th style="width:8%">Rate / Sq.ft</th>' : ''}<th style="width:11%">Amount</th>
   </tr></thead>
   <tbody>${rows}</tbody>
 </table>
@@ -219,9 +244,8 @@ export function buildQuotationPrintHtml(q) {
     ${company.bankName || company.bankAccountNumber ? `<div class="sec"><h4>Bank Details</h4><div class="small">${esc(joinParts([company.bankName, company.bankAccountNumber ? `A/c ${company.bankAccountNumber}` : '', company.bankIfsc ? `IFSC ${company.bankIfsc}` : '', company.bankBranch], ' | '))}</div></div>` : ''}
   </div>
   <div class="right"><div class="tot">
-    ${totalSqft > 0 ? `<div class="row"><span>Total Area</span><span>${qty(Math.round(totalSqft * 100) / 100)} sq.ft</span></div>` : ''}
-    <div class="row"><span>Sub Total (incl. GST)</span><span>${money(itemsTotal)}</span></div>
-    ${itemDiscountTotal > 0 ? `<div class="row"><span>Discount (already deducted)</span><span>${money(itemDiscountTotal)}</span></div>` : ''}
+    ${showSqft && totalSqft > 0 ? `<div class="row"><span>Total Area</span><span>${qty(Math.round(totalSqft * 100) / 100)} sq.ft</span></div>` : ''}
+    <div class="row"><span>Sub Total</span><span>${money(itemsTotal)}</span></div>
     ${charges.map(([label, amount]) => `<div class="row"><span>${label}</span><span>${money(amount)}</span></div>`).join('')}
     ${num(q.roundOff) !== 0 ? `<div class="row"><span>Round off</span><span>${money(q.roundOff)}</span></div>` : ''}
     <div class="row grand"><span>GRAND TOTAL</span><span>&#8377; ${money(q.grandTotal)}</span></div>

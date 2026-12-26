@@ -9,7 +9,7 @@ import {
   PlusOutlined, SearchOutlined, ReloadOutlined, EyeOutlined,
   SendOutlined, CheckCircleOutlined, CloseCircleOutlined,
   SwapOutlined, DeleteOutlined, PrinterOutlined, FileTextOutlined,
-  SyncOutlined, WarningOutlined, StopOutlined, FilterOutlined, CalendarOutlined,
+  SyncOutlined, WarningOutlined, StopOutlined, FilterOutlined, CalendarOutlined, ShoppingCartOutlined,
   HistoryOutlined, AuditOutlined, ShopOutlined, SafetyCertificateOutlined, UserOutlined,
   LockOutlined, UnlockOutlined, MailOutlined, WhatsAppOutlined, EditOutlined,
   ClockCircleOutlined, InboxOutlined, DollarOutlined, ThunderboltOutlined
@@ -569,6 +569,44 @@ const QuotationManager = () => {
       return;
     }
     const readiness = record.stockReadiness;
+    // 'order' books the whole quotation as a Sales Order even when stock is short:
+    // stock in hand is reserved, the rest becomes backorder on the order, and the
+    // order raises a purchase requisition for it.
+    if (mode === 'order') {
+      const shortQty = Number(readiness?.totalShortfallQty || 0);
+      const proceed = await confirm(`Create Sales Order for ${record.quotationNumber}?`, {
+        content: shortQty > 0
+          ? `All quoted quantity goes on one Sales Order. ${Number(readiness?.totalAllocatedQty || 0)} in stock will be reserved now; ${shortQty} is short and will wait on the order until it is purchased (Purchase Requisition → PO → GRN).`
+          : 'All quoted quantity goes on one Sales Order and is reserved now.',
+        okText: 'Create Sales Order',
+        type: 'info',
+      });
+      if (!proceed) return;
+      setConvertingId(record._id);
+      try {
+        const res = await salesService.convertQuotation(record._id, { mode: 'order' });
+        if (res.success) {
+          const order = res.data.salesOrder;
+          message.success(res.message || `Sales Order ${order.orderNumber} created.`);
+          setViewRecord(null);
+          fetchQuotations(); loadStats();
+          const open = await confirm(`Open Sales Order ${order.orderNumber}?`, {
+            content: order.reservationStatus === 'reserved'
+              ? 'Stock is reserved for every line. Next: pick list, dispatch, then invoice.'
+              : 'Short stock is on backorder. Open the order to raise a purchase requisition for it.',
+            okText: 'Open Sales Order',
+            cancelText: 'Stay Here',
+            type: 'info',
+          });
+          if (open) navigate(`/sales-purchase/order-view/${order._id}`);
+        }
+      } catch (err) {
+        await Promise.all([fetchQuotations({ silent: true }), loadStats()]);
+        setDetailRefreshVersion(version => version + 1);
+        alertModal('Could not create Sales Order', err.message, 'error');
+      } finally { setConvertingId(null); }
+      return;
+    }
     if (!readiness || (mode === 'full' ? !readiness.allStockAvailable : !readiness.anyStockAvailable)) {
       alertModal(
         'Stock Not Available',
@@ -788,9 +826,12 @@ const QuotationManager = () => {
                   onClick={() => handleConvert(r, 'full')} />
               </Tooltip>
             )}
-            {canConvertNow && !readiness?.anyStockAvailable && (
-              <Tooltip title="No FIFO-allocated stock is currently available">
-                <Button type="text" size="small" icon={<StopOutlined />} className="text-gray-400" disabled />
+            {canConvertNow && !readiness?.allStockAvailable && (
+              <Tooltip title="Create Sales Order for the full quantity (short stock goes on backorder and is purchased)">
+                <Button type="text" size="small" icon={<ShoppingCartOutlined />} className="text-purple-600"
+                  loading={convertingId === r._id}
+                  disabled={Boolean(convertingId && convertingId !== r._id)}
+                  onClick={() => handleConvert(r, 'order')} />
               </Tooltip>
             )}
 
@@ -1079,7 +1120,7 @@ export const LegacyCreateQuotationModal = ({ open, onClose, onSuccess }) => {
     quotationDate: new Date().toISOString().split('T')[0],
     validUntil: (() => { const d = new Date(); d.setDate(d.getDate() + 30); return d.toISOString().split('T')[0]; })(),
     freightCharges: 0, loadingCharges: 0, installationCharges: 0, otherCharges: 0,
-    remarks: '', termsAndConditions: 'Prices are subject to change. GST extra as applicable.',
+    remarks: '', termsAndConditions: 'Prices are subject to change.',
   });
 
   const [items, setItems] = useState([
@@ -1333,7 +1374,7 @@ export const LegacyCreateQuotationModal = ({ open, onClose, onSuccess }) => {
       quotationDate: new Date().toISOString().split('T')[0],
       validUntil: (() => { const d = new Date(); d.setDate(d.getDate() + 30); return d.toISOString().split('T')[0]; })(),
       freightCharges: 0, loadingCharges: 0, installationCharges: 0, otherCharges: 0, remarks: '',
-      termsAndConditions: 'Prices are subject to change. GST extra as applicable.',
+      termsAndConditions: 'Prices are subject to change.',
     });
     setItems([{ product: '', productName: '', productCode: '', shade: '', batch: '', quantity: 1, unit: 'Box', rate: 0, discount: 0, discountType: 'flat', gstPercentage: 18 }]);
     setProductSearches({}); setProductResults({});
@@ -2052,9 +2093,13 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
                 Convert Full Remaining ({liveReadiness.totalRemainingQty})
               </Button>
             )}
-            {canConvert && !liveReadiness?.anyStockAvailable && (
-              <Tooltip title="Post a GRN or release stock, then re-check this quotation.">
-                <Button icon={<StopOutlined />} disabled>Awaiting Stock to Convert</Button>
+            {canConvert && !liveReadiness?.allStockAvailable && (
+              <Tooltip title="Short stock goes on backorder on the Sales Order and is purchased from there.">
+                <Button type="primary" icon={<ShoppingCartOutlined />} loading={converting}
+                  style={{ background: '#7e22ce', borderColor: '#7e22ce' }}
+                  onClick={() => onConvert(liveQuotation, 'order')}>
+                  Create Sales Order ({liveReadiness?.totalRemainingQty ?? ''})
+                </Button>
               </Tooltip>
             )}
             {canConvert && !liveReadiness?.allStockAvailable && (
@@ -2216,7 +2261,7 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
                       ))}
                     </div>
                     <p className="text-xs text-gray-500 mt-1">
-                      👉 Raise a Purchase Order → post GRN when stock arrives → the Convert button will unlock automatically.
+                      👉 Click "Create Sales Order": short stock waits on the order as backorder, and the order raises the Purchase Requisition → PO → GRN.
                     </p>
                   </div>
                 }

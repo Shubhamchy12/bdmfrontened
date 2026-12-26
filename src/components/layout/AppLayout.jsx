@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Sidebar from './Sidebar.jsx';
 import Header from './Header.jsx';
 import LeadAlertPopup from '../crm/LeadAlertPopup.jsx';
+import ProductEnquiryAlertPopup from '../finance/ProductEnquiryAlertPopup.jsx';
 
 const AppLayout = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -42,6 +43,9 @@ const AppLayout = ({ children }) => {
         </main>
         {/* New-lead popup + alarm for sales executives, on every page */}
         <LeadAlertPopup />
+        {/* New product enquiry popup + alarm for accounts, on every page */}
+        <ProductEnquiryAlertPopup />
+        {/* Accounts' reply to an enquiry no longer pops up: it shows on the quotation line. */}
       </div>
     </div>
   );

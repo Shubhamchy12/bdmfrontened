@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Col, DatePicker, Input, InputNumber, Modal, Popover, Row, Select, Space, Table, Tooltip, message } from 'antd';
+import { Alert, Button, Col, DatePicker, Input, InputNumber, Modal, Popover, Row, Select, Space, Table, Tag, Tooltip, message } from 'antd';
 import {
   AppstoreAddOutlined, DeleteOutlined, EnvironmentOutlined, PlusOutlined, ReloadOutlined,
-  QuestionCircleOutlined, ShopOutlined, SnippetsOutlined, WhatsAppOutlined,
+  QuestionCircleOutlined, ShopOutlined, WhatsAppOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import masterService from '../../services/masterService.js';
 import salesService from '../../services/salesService.js';
 import { ProductImage } from '../../components/ImageLightbox.jsx';
 import QuotationProductBrowser from '../../components/sales/QuotationProductBrowser.jsx';
+import ImageProductSearch from '../../components/sales/ImageProductSearch.jsx';
+import { splitProductCode } from '../../utils/productCode.js';
 import FreightRatesModal from '../../components/sales/FreightRatesModal.jsx';
 import financeService from '../../services/financeService.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { fetchProductDetails, packOf } from '../../utils/productPack.js';
+import { AVAILABILITY, deliveryDateText } from '../../utils/enquiryWhatsApp.js';
 
 // One consistent section card: header row (title + optional actions) and a body.
 const Section = ({ title, extra, flush = false, className = '', children }) => (
@@ -82,12 +85,16 @@ const qtyText = (item) => {
   const sqft = sqftOf(item);
   return sqft === null ? `${boxes} ${item.unit || 'Unit'}` : `${boxes} box (${sqft} sq.ft)`;
 };
-// Small "Enquiry" button on a quotation line: asks accounts to share this product's details.
-const LineEnquiryButton = ({ item, customerName, leadId }) => {
+// Small "Enquiry" button on a quotation line: asks accounts about this product. The
+// quotation's box price and quantity go with it and accounts cannot change them.
+// `enquiry` is this executive's latest enquiry for the product (and lead); accounts' reply
+// shows right here, next to the button, instead of a popup.
+const LineEnquiryButton = ({ item, customerName, leadId, enquiry, onSent }) => {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState(false);
+  const waiting = enquiry && ['open', 'sent'].includes(enquiry.status);
+  const reply = enquiry?.status === 'answered' && enquiry.reply?.repliedAt ? enquiry.reply : null;
   const send = async () => {
     setBusy(true);
     try {
@@ -95,20 +102,20 @@ const LineEnquiryButton = ({ item, customerName, leadId }) => {
         productId: productIdOf(item),
         quantity: Number(item.quantity) || undefined,
         sqft: sqftOf(item) || undefined,
+        quotedPrice: boxPriceOf(item) || undefined,
         leadId: leadId || undefined,
         customerName: customerName || undefined,
         note: note.trim() || undefined,
       });
       message.success('Enquiry sent to accounts');
-      setSent(true);
       setOpen(false);
       setNote('');
-      setTimeout(() => setSent(false), 30 * 60 * 1000);
+      onSent?.();
     } catch (error) {
       if (error?.response?.status === 409) {
-        message.info('Already sent');
-        setSent(true);
+        message.info('Already sent: waiting for accounts');
         setOpen(false);
+        onSent?.();
       } else {
         message.error(error?.response?.data?.message || 'Could not send the enquiry.');
       }
@@ -116,17 +123,20 @@ const LineEnquiryButton = ({ item, customerName, leadId }) => {
       setBusy(false);
     }
   };
-  return (
+  const button = (
     <Popover
-      open={open && !sent}
+      open={open && !waiting}
       onOpenChange={(next) => setOpen(next)}
       trigger="click"
       title="Product enquiry to accounts"
       content={(
         <div className="w-60">
+          <div className="mb-2 text-[11px] text-gray-500">
+            Sent with this line: {Number(item.quantity) || 0} box{boxPriceOf(item) > 0 ? ` at ${priceText(boxPriceOf(item))} / box` : ''}. Accounts replies with availability and delivery date.
+          </div>
           <Input.TextArea
             rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)}
-            placeholder="Note (optional), e.g. customer asking availability / best price"
+            placeholder="Note (optional), e.g. customer asking availability"
           />
           <div className="mt-2 flex justify-end gap-2">
             <Button size="small" onClick={() => setOpen(false)}>Cancel</Button>
@@ -136,10 +146,28 @@ const LineEnquiryButton = ({ item, customerName, leadId }) => {
       )}
     >
       {/* A plain button: the executive only asks accounts; WhatsApp is the accountant's step. */}
-      <Button size="small" icon={<QuestionCircleOutlined />} disabled={sent}>
-        {sent ? 'Already sent' : 'Enquiry'}
+      <Button size="small" icon={<QuestionCircleOutlined />} disabled={waiting}>
+        {waiting ? 'Sent' : reply ? 'Ask again' : 'Enquiry'}
       </Button>
     </Popover>
+  );
+  return (
+    <div className="flex items-center gap-2 text-left">
+      {button}
+      {waiting && <span className="text-[11px] leading-tight text-amber-600">Waiting for<br />accounts…</span>}
+      {reply && (
+        <div className="min-w-0 max-w-[150px] text-[11px] leading-tight">
+          <Tag color={AVAILABILITY[reply.availability]?.color} className="!mr-0 !px-1 !text-[11px]">
+            {AVAILABILITY[reply.availability]?.label || 'Answered'}
+          </Tag>
+          {reply.deliveryDate
+            ? <div className="mt-0.5 font-semibold text-slate-700">Delivery: {deliveryDateText(reply.deliveryDate)}</div>
+            : Number(reply.deliveryDays) > 0 ? <div className="mt-0.5 font-semibold text-slate-700">Delivery in {reply.deliveryDays} day{Number(reply.deliveryDays) === 1 ? '' : 's'}</div> : null}
+          {reply.note && <div className="truncate text-slate-500" title={reply.note}>{reply.note}</div>}
+          <div className="text-[10px] text-slate-400">by {reply.repliedBy?.name || 'Accounts'}</div>
+        </div>
+      )}
+    </div>
   );
 };
 // Sq.ft input: keeps what is being typed locally, commits whole boxes on every change,
@@ -153,6 +181,8 @@ const SqftInput = ({ item, disabled, onBoxes }) => {
       <InputNumber
         size="small"
         style={{ width: 90 }}
+        controls={false}
+        keyboard={false}
         min={0.01}
         step={0.5}
         precision={draft === null ? 2 : undefined}
@@ -229,6 +259,12 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
   const noDiscountTip = 'No discount approved for you';
   const [locationText, setLocationText] = useState('');
   const [locationState, setLocationState] = useState({ status: 'idle' });
+  // Bumped when the store location changes, so the distance is worked out again.
+  const [distanceVersion, setDistanceVersion] = useState(0);
+  // Pc / Box price and Sq.ft price stay hidden until the customer asks for them.
+  // The choice is saved with the quotation so its PDF shows the same prices.
+  const [showPcPrice, setShowPcPrice] = useState(false);
+  const [showSqftPrice, setShowSqftPrice] = useState(false);
   const [freightEditing, setFreightEditing] = useState(false);
   const locationRequest = useRef(0);
   const locationSkipRef = useRef('');
@@ -271,7 +307,7 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
   const [form, setForm] = useState({
     quotationDate: dayjs().format('YYYY-MM-DD'), validUntil: defaultValidUntil(),
     freightCharges: 0, loadingCharges: 0, installationCharges: 0, otherCharges: 0,
-    remarks: '', termsAndConditions: 'Prices are subject to change. GST extra as applicable.',
+    remarks: '', termsAndConditions: 'Prices are subject to change.',
     discountPercent: 0,
   });
   const pricingTimer = useRef(null);
@@ -369,6 +405,9 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
       termsAndConditions: q.termsAndConditions || '',
       discountPercent: Number(q.discountPercent || 0),
     });
+    // Keep the price breakdowns the customer asked for when this quotation was made.
+    setShowPcPrice(q.priceDisplay?.pcPrice === true);
+    setShowSqftPrice(q.priceDisplay?.sqftPrice === true);
     // Saved delivery location: show it, but keep the saved freight until the executive pastes a new one.
     const saved = q.deliveryLocation;
     if (saved && Number.isFinite(Number(saved.lat)) && Number.isFinite(Number(saved.lng))) {
@@ -396,6 +435,70 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
       email: leadPrefill.email || '',
     });
   }, [open, leadPrefill]);
+
+  // ── Unsaved draft ──────────────────────────────────────────────────────────
+  // A new quotation that is not saved yet (internet cut, browser closed, or the executive
+  // left to wait for an enquiry reply) is kept in this browser and comes back the next time
+  // the same user opens a quotation for the same lead in the same branch. Removed on save
+  // or when "Discard draft" is pressed. Prices are worked out again when it comes back.
+  const draftEnabled = !editMode && !requestMode;
+  const draftKey = useMemo(() => {
+    const userId = user?._id || user?.id || 'user';
+    const branchId = activeBranch?._id || activeBranch || 'branch';
+    return `bdm.quotationDraft.v1.${userId}.${branchId}.${leadPrefill?.leadId || 'new'}`;
+  }, [user?._id, user?.id, activeBranch, leadPrefill?.leadId]);
+  const draftActiveRef = useRef(false);     // true once this opening has tried to restore
+  const [draftRestoredAt, setDraftRestoredAt] = useState(null);
+  const DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+  const clearDraft = useCallback(() => {
+    try { window.localStorage.removeItem(draftKey); } catch { /* storage unavailable */ }
+  }, [draftKey]);
+  useEffect(() => {
+    if (!open || !draftEnabled) return;
+    try {
+      const raw = window.localStorage.getItem(draftKey);
+      const draft = raw ? JSON.parse(raw) : null;
+      if (draft && Array.isArray(draft.items) && draft.items.length && Date.now() - Number(draft.savedAt || 0) < DRAFT_MAX_AGE_MS) {
+        setScope(draft.scope || (leadPrefill ? 'walk_in' : 'dealer'));
+        if (draft.dealerType !== undefined) setDealerType(draft.dealerType || undefined);
+        if (draft.selectedDealer?._id) {
+          setDealers([draft.selectedDealer]);
+          setSelectedDealer(draft.selectedDealer);
+        }
+        if (draft.customer) setCustomer((current) => ({ ...current, ...draft.customer }));
+        if (draft.form) setForm((current) => ({ ...current, ...draft.form }));
+        setItems(draft.items.map((item) => ({ ...item, pricingPending: true })));
+        setLineDiscount(Number(draft.lineDiscount || 0));
+        setShowPcPrice(draft.showPcPrice === true);
+        setShowSqftPrice(draft.showSqftPrice === true);
+        if (draft.deliveryPincode) { setDeliveryPincode(draft.deliveryPincode); setPincodeTouched(Boolean(draft.pincodeTouched)); }
+        if (draft.freightManual) setFreightManual(true);
+        if (draft.locationText) setLocationText(draft.locationText);
+        setDraftRestoredAt(Number(draft.savedAt));
+        setPrefillNeedsPreview(true);           // re-price the restored lines with today's rules
+      } else if (raw) {
+        clearDraft();                           // expired or empty
+      }
+    } catch { clearDraft(); }
+    draftActiveRef.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, draftEnabled, draftKey]);
+  // Save the draft on every change while the form is open.
+  useEffect(() => {
+    if (!open || !draftEnabled || !draftActiveRef.current) return;
+    try {
+      if (!items.length) { clearDraft(); return; }
+      const dealer = selectedDealer?._id ? {
+        _id: selectedDealer._id, businessName: selectedDealer.businessName, dealerCode: selectedDealer.dealerCode,
+        mobile: selectedDealer.mobile, address: selectedDealer.address, dealerType: selectedDealer.dealerType,
+      } : null;
+      window.localStorage.setItem(draftKey, JSON.stringify({
+        savedAt: Date.now(), scope, dealerType: dealerType || null, selectedDealer: dealer, customer, form,
+        items, lineDiscount, showPcPrice, showSqftPrice, deliveryPincode, pincodeTouched, freightManual, locationText,
+      }));
+    } catch { /* storage full or unavailable: the form still works, only without a draft */ }
+  }, [open, draftEnabled, draftKey, clearDraft, scope, dealerType, selectedDealer, customer, form, items, lineDiscount,
+    showPcPrice, showSqftPrice, deliveryPincode, pincodeTouched, freightManual, locationText]);
 
   useEffect(() => {
     if (!open || !dealerOrderRequestId) return undefined;
@@ -619,48 +722,38 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
   };
   useEffect(() => {
     if (!open) return undefined;
+    // Customer location -> KM from the store location. Not connected to freight.
     const text = locationText.trim();
     if (text && text === locationSkipRef.current.trim()) return undefined;   // a saved quotation's own location
-    const locationChanged = lastEstimatedText.current !== text;
-    // Only the products or quantities changed: refresh while freight is automatic, leave a typed amount alone.
-    if (!locationChanged && freightEditingRef.current) return undefined;
+    if (lastEstimatedText.current === text) return undefined;
     lastEstimatedText.current = text;
     const requestId = ++locationRequest.current;
     if (!text) { setLocationState({ status: 'idle' }); return undefined; }
-    if (locationChanged) setLocationState({ status: 'loading' });
+    setLocationState({ status: 'loading' });
     const timer = setTimeout(async () => {
       try {
-        const payloadItems = items
-          .map((item) => ({ productId: String(productIdOf(item) || ''), quantity: Number(item.quantity) || 0 }))
-          .filter((item) => item.productId && item.quantity > 0);
-        const response = await salesService.estimateFreightFromLocation(text, payloadItems);
+        const response = await salesService.getCustomerDistance(text);
         if (requestId !== locationRequest.current) return;
         const data = response?.data || {};
-        if (data.ok) {
-          setLocationState({ status: 'ok', ...data });
-          applyLocationFreight(data);
-        } else {
-          setLocationState({ status: 'error', code: data.code, message: data.message || 'Could not work out freight from this location.', lat: data.lat, lng: data.lng });
-        }
+        if (data.ok) setLocationState({ status: 'ok', ...data });
+        else setLocationState({ status: 'error', code: data.code, message: data.message || 'Could not read this location.', lat: data.lat, lng: data.lng });
       } catch {
-        if (requestId === locationRequest.current) setLocationState({ status: 'error', message: 'Could not calculate freight from the location. Enter it manually.' });
+        if (requestId === locationRequest.current) setLocationState({ status: 'error', message: 'Could not work out the distance. Try again.' });
       }
-    }, 600);
+    }, 500);
     return () => clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, locationText, itemsKey, freightEditing, ratesVersion]);
-  const pasteLocation = async () => {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (!text?.trim()) { message.info('The clipboard is empty. Copy the Google Maps link first.'); return; }
-      locationSkipRef.current = '';
-      setLocationText(text.trim());
-    } catch {
-      message.info('Could not read the clipboard. Paste the link into the box with Ctrl+V.');
-      document.getElementById('quotation-location')?.focus();
-    }
-  };
-  const freightLocked = locationState.status === 'ok' && !freightEditing;
+  }, [open, locationText, distanceVersion]);
+  // Store location (where the business works from): customer distances are measured from it.
+  // Several stores are allowed (e.g. two showrooms); the nearest one is shown first.
+  // They are set on the admin page System Settings → Store Locations.
+  const [storeLocations, setStoreLocations] = useState([]);
+  useEffect(() => {
+    if (!open) return;
+    salesService.getStoreLocation().then((res) => setStoreLocations(Array.isArray(res?.data) ? res.data : [])).catch(() => {});
+  }, [open]);
+  // The delivery location only gives the distance now; freight is never locked by it.
+  const freightLocked = false;
   const freightPlace = [freightAuto.pincode, [freightAuto.area, freightAuto.city].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
   const applyAutoFreight = () => {
     setFreightManual(false);
@@ -771,8 +864,15 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
   // Type or paste one or more product codes (separated by space, comma or new line).
   const addByCodes = async () => {
     const codes = [...new Set(codeInput.split(/[\s,;]+/).map((code) => code.trim()).filter(Boolean))].slice(0, 50);
-    if (!codes.length) return;
-    if (!targetReady) { message.error('Fill in the customer first'); return; }
+    const missing = await addCodes(codes);
+    if (missing) setCodeInput(missing.join(', '));
+  };
+
+  // Looks each code up with live pricing and stock, then adds it. Returns the codes not found
+  // (null when nothing was looked up). Used by "Add by product code" and "Search by photo".
+  const addCodes = async (codes) => {
+    if (!codes.length) return null;
+    if (!targetReady) { message.error('Fill in the customer first'); return null; }
     setCodeAdding(true);
     const found = [];
     const missing = [];
@@ -782,14 +882,20 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
           ...target, page: 1, limit: 20, search: code, quantity: 1, pricingDate: form.quotationDate,
         });
         const rows = Array.isArray(response?.data) ? response.data : [];
-        const hit = rows.find((row) => String(row.productCode || '').toLowerCase() === code.toLowerCase());
+        const wanted = code.toLowerCase();
+        // The full saved code ("KCT-3 BDM-134") or just the code part shown in the
+        // tables ("BDM-134"), as long as only one product has that code part.
+        const exact = rows.find((row) => String(row.productCode || '').toLowerCase() === wanted);
+        const byCodePart = rows.filter((row) => splitProductCode(row.productCode).code.toLowerCase() === wanted);
+        const hit = exact || (byCodePart.length === 1 ? byCodePart[0] : null);
         if (hit) found.push({ ...hit, stockAtQuotation: Number(hit.stock?.availableQty ?? hit.stockAvailable ?? 0) });
+        else if (byCodePart.length > 1) missing.push(`${code} (${byCodePart.length} products share this code, type the full code)`);
         else missing.push(code);
       }
     } catch (error) {
       message.error(error.message || 'Could not look up the product codes');
       setCodeAdding(false);
-      return;
+      return null;
     }
     setCodeAdding(false);
     if (found.length) {
@@ -797,7 +903,7 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
       message.success([added && `${added} product(s) added`, bumped && `${bumped} quantity increased`].filter(Boolean).join(', '));
     }
     if (missing.length) message.warning(`No product with code: ${missing.join(', ')}`);
-    setCodeInput(missing.join(', '));
+    return missing;
   };
 
   const updateItem = (key, changes) => {
@@ -814,6 +920,14 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
     if (nextItems.length) queuePreview(nextItems); else setSummary({});
   };
 
+  // Percentages offered in the Discount popup: common steps up to this user's limit, plus
+  // the limit itself (e.g. a 7% limit offers 1, 2, 3, 4, 5, 7).
+  const discountChoices = useMemo(() => {
+    const steps = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50];
+    const list = steps.filter((p) => p <= percentMax);
+    if (percentMax > 0 && percentMax < 100 && !list.includes(percentMax)) list.push(Math.round(percentMax * 100) / 100);
+    return list.sort((a, b) => a - b);
+  }, [percentMax]);
   // Toolbar discount: same per-line fields the server already receives (staffDiscountType/Value).
   const applyLineDiscount = (percent) => {
     const value = Math.min(Math.max(finiteNumber(percent), 0), percentMax);
@@ -870,7 +984,47 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
   // Price / Pc shows whenever any line knows its pieces per box.
   const unitHasPieces = items.some((item) => Number(item.piecesPerBox) > 0);
   // Sales executives (and anyone given the permission) can ask accounts about a product line.
-  const canEnquire = user?.role === 'sales_executive' || (user?.permissions || []).includes('product.enquiry.create');
+  // Matches the backend: product.enquiry.create or quotation.management.
+  const canEnquire = user?.role === 'sales_executive'
+    || ['product.enquiry.create', 'quotation.management'].some((p) => (user?.permissions || []).includes(p));
+  // This executive's enquiries, checked every 15 s while the form is open, so accounts'
+  // reply appears on the line next to the Enquiry button (no popup).
+  const [myEnquiries, setMyEnquiries] = useState([]);
+  const seenRepliesRef = useRef(new Set());
+  const loadMyEnquiries = useCallback(() => {
+    financeService.getMyProductEnquiries()
+      .then((res) => setMyEnquiries(Array.isArray(res?.data) ? res.data : []))
+      .catch(() => {});
+  }, []);
+  const hasLines = items.length > 0;
+  useEffect(() => {
+    if (!open || !canEnquire || !hasLines) return undefined;
+    loadMyEnquiries();
+    const timer = setInterval(loadMyEnquiries, 15 * 1000);
+    window.addEventListener('bdmtiles:product-enquiry-changed', loadMyEnquiries);
+    return () => { clearInterval(timer); window.removeEventListener('bdmtiles:product-enquiry-changed', loadMyEnquiries); };
+  }, [open, canEnquire, hasLines, loadMyEnquiries]);
+  // Latest enquiry for a line: same product, and the same lead when quoting for a lead.
+  const enquiryFor = (item) => {
+    const productId = String(productIdOf(item) || '');
+    const leadId = leadPrefill?.leadId ? String(leadPrefill.leadId) : '';
+    return myEnquiries
+      .filter((e) => String(e.product?._id || e.product || '') === productId
+        && (!leadId || String(e.lead?._id || e.lead || '') === leadId))
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0] || null;
+  };
+  // A reply shown on a line counts as read (it used to be confirmed in a popup).
+  useEffect(() => {
+    if (!open) return;
+    items.forEach((item) => {
+      const e = enquiryFor(item);
+      if (e?.reply?.repliedAt && !e.replySeenAt && !seenRepliesRef.current.has(String(e._id))) {
+        seenRepliesRef.current.add(String(e._id));
+        financeService.markProductEnquiryReplySeen(e._id).catch(() => {});
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, myEnquiries, items]);
   const sendEnquiry = () => {
     if (!items.length) return;
     openWhatsAppEnquiry({
@@ -910,9 +1064,11 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
     setForm({
       quotationDate: dayjs().format('YYYY-MM-DD'), validUntil: defaultValidUntil(),
       freightCharges: 0, loadingCharges: 0, installationCharges: 0, otherCharges: 0,
-      remarks: '', termsAndConditions: 'Prices are subject to change. GST extra as applicable.',
+      remarks: '', termsAndConditions: 'Prices are subject to change.',
       discountPercent: 0,
     });
+    setShowPcPrice(false);
+    setShowSqftPrice(false);
     setCodeInput('');
     setDeliveryPincode('');
     setPincodeTouched(false);
@@ -921,7 +1077,21 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
     freightRequest.current += 1;
   };
 
-  const handleClose = () => { reset(); onClose(); };
+  // Closing keeps the unsaved draft: stop saving first so emptying the form does not erase it.
+  const handleClose = () => { draftActiveRef.current = false; setDraftRestoredAt(null); reset(); onClose(); };
+  const discardDraft = () => {
+    clearDraft();
+    draftActiveRef.current = false;
+    setDraftRestoredAt(null);
+    reset();
+    if (leadPrefill) {
+      setScope('walk_in');
+      setDealerType(undefined);
+      setCustomer({ name: leadPrefill.name || '', phone: leadPrefill.phone || '', address: leadPrefill.address || '', email: leadPrefill.email || '' });
+    }
+    draftActiveRef.current = true;
+    message.success('Draft discarded');
+  };
   const handleSubmit = async () => {
     const quotationDate = dayjs(form.quotationDate);
     const validUntil = dayjs(form.validUntil);
@@ -960,9 +1130,12 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
         remarks: form.remarks || '',
         termsAndConditions: form.termsAndConditions || '',
         discountPercent: Number(form.discountPercent || 0),
+        // The PDF shows these prices only when they were switched on here.
+        priceDisplay: { pcPrice: showPcPrice, sqftPrice: showSqftPrice },
         items: minimalItems(pricedItems),
       });
       if (response.success) {
+        if (draftEnabled) clearDraft();         // saved for real: the browser draft is no longer needed
         message.success(`${response.data?.quotationNumber || 'Quotation'} ${editMode ? 'updated' : 'saved'}`);
         onSuccess?.(response.data);
         handleClose();
@@ -973,17 +1146,26 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
 
   const columns = [
     {
-      title: 'Product', width: 240, fixed: 'left',
+      title: 'Product', width: 300, fixed: 'left',
       onCell: () => ({ style: { verticalAlign: 'middle' } }),
       render: (_, item) => (
         // Only the picture, name and code: stock and pre-order notes are left out here.
         <div className="flex items-center gap-3">
           {item.productImage
-            ? <ProductImage src={item.productImage} size="lg" />
-            : <div className="grid h-14 w-14 shrink-0 place-items-center rounded-lg border border-slate-200 bg-slate-50"><ShopOutlined className="text-xl text-slate-300" /></div>}
+            ? <ProductImage src={item.productImage} size="xl" />
+            : <div className="grid h-20 w-20 shrink-0 place-items-center rounded-lg border border-slate-200 bg-slate-50"><ShopOutlined className="text-2xl text-slate-300" /></div>}
           <div className="min-w-0">
-            <div className="truncate text-sm font-semibold text-slate-800" title={item.productName}>{item.productName}</div>
-            <div className="text-xs text-slate-500">{item.productCode || 'No code'}</div>
+            <div className="line-clamp-2 text-sm font-semibold leading-snug text-slate-800" title={item.productName}>{item.productName}</div>
+            {(() => {
+              // Code and location shown apart, as in Product Master.
+              const { code, location } = splitProductCode(item.productCode);
+              return (
+                <div className="text-xs text-slate-500">
+                  {code || 'No code'}
+                  {location && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-[#0F2B5B]">Location: {location}</span>}
+                </div>
+              );
+            })()}
           </div>
         </div>
       ),
@@ -999,6 +1181,9 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
             <InputNumber
               size="small"
               style={{ width: 60 }}
+              // Typed by hand only: no up/down arrows, and arrow keys do not change it.
+              controls={false}
+              keyboard={false}
               min={boxUnit ? 1 : 0.01}
               step={1}
               precision={boxUnit ? 0 : undefined}
@@ -1019,7 +1204,8 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
     },
     // Same line amount seen two ways: by pieces (boxes x PCS/BOX x price per piece) and by
     // area (boxes x SQFT/BOX x price per sq.ft). Each shows the working and the amount.
-    {
+    // Shown only when the customer asks for the piece price ("Show Pc / Box price" button).
+    showPcPrice && {
       title: 'Pc / Box price', width: 150, align: 'center',
       onCell: () => ({ style: { verticalAlign: 'middle' } }),
       render: (_, item) => {
@@ -1035,7 +1221,8 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
         );
       },
     },
-    {
+    // Shown only when the customer asks for the sq.ft price ("Show Sq.ft price" button).
+    showSqftPrice && {
       title: 'Sq.ft price', width: 150, align: 'center',
       onCell: () => ({ style: { verticalAlign: 'middle' } }),
       render: (_, item) => {
@@ -1067,13 +1254,35 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
           : <span className="text-slate-400">—</span>;
       },
     },
+    // Appears only once a discount is selected in the "Discount %" popup.
+    items.some((item) => Number(item.staffDiscountValue) > 0) && {
+      title: 'Discount', width: 120, align: 'center',
+      onCell: () => ({ style: { verticalAlign: 'middle' } }),
+      render: (_, item) => {
+        const percent = Number(item.staffDiscountValue || 0);
+        if (!(percent > 0)) return <span className="text-slate-400">—</span>;
+        const amount = round2(Number(item.staffDiscountPerUnit || 0) * Number(item.quantity || 0));
+        return (
+          <div className="tabular-nums leading-tight">
+            <div className="font-bold text-emerald-700">{percent}%</div>
+            {item.pricingPending
+              ? <div className="text-[11px] text-slate-400">working out…</div>
+              : amount > 0 ? <div className="text-[11px] text-slate-500">− {priceText(amount)}</div> : null}
+          </div>
+        );
+      },
+    },
     {
-      title: '', width: canEnquire ? 140 : 56, fixed: 'right', align: 'center',
+      // Wider when the executive can ask accounts: their reply shows next to the Enquiry button.
+      title: '', width: canEnquire ? 270 : 56, fixed: 'right', align: 'center',
       onCell: () => ({ style: { verticalAlign: 'middle' } }),
       render: (_, item) => (
         <div className="flex items-center justify-center gap-1">
           {canEnquire && productIdOf(item) ? (
-            <LineEnquiryButton item={item} customerName={customer.name || leadPrefill?.name} leadId={leadPrefill?.leadId} />
+            <LineEnquiryButton
+              item={item} customerName={customer.name || leadPrefill?.name} leadId={leadPrefill?.leadId}
+              enquiry={enquiryFor(item)} onSent={loadMyEnquiries}
+            />
           ) : null}
           {requestMode ? null : <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => removeItem(item.key)} aria-label="Remove line" />}
         </div>
@@ -1116,6 +1325,15 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
         {/* The app's global CSS forces .ant-modal-body to overflow: visible, so the form scrolls in its own box
             and the footer buttons never sit on top of the item table. */}
         <div className="mt-2 space-y-4 pr-1" style={{ maxHeight: 'calc(100vh - 230px)', overflowY: 'auto', overflowX: 'hidden' }}>
+          {draftRestoredAt && items.length ? (
+            <Alert
+              type="info"
+              showIcon
+              message={`Unsaved quotation restored: ${items.length} product${items.length === 1 ? '' : 's'} from ${dayjs(draftRestoredAt).format('DD MMM, hh:mm A')}`}
+              description="Prices and stock are worked out again now. Save the quotation when ready."
+              action={<Button size="small" danger onClick={discardDraft}>Discard draft</Button>}
+            />
+          ) : null}
           {prefillLoading ? <Alert type="info" showIcon message="Loading approved dealer order request…" /> : null}
           {prefillError ? <Alert type="error" showIcon message="Could not prepare quotation" description={prefillError} /> : null}
           {alreadyLinkedQuotation ? <Alert type="success" showIcon message={`Quotation ${alreadyLinkedQuotation.quotationNumber || ''} already exists`} description={`This request was already linked successfully. Current quotation status: ${alreadyLinkedQuotation.status || 'created'}. Close this window to view it in the quotation list.`} /> : null}
@@ -1174,7 +1392,15 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
             )}
 
             <div className="mt-3 border-t border-gray-100 pt-3">
-              <label htmlFor="quotation-location" className="mb-1 block text-xs text-gray-500">Delivery location (Google Maps link or coordinates)</label>
+              <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="quotation-location" className="block text-xs text-gray-500">Customer location (paste the Google Maps link or "lat, lng")</label>
+                <span className="text-[11px] text-gray-400">
+                  {storeLocations.length
+                    ? <>Distance from <b className="text-gray-600">{storeLocations.map((s) => s.label).join(' / ')}</b></>
+                    : 'Store location not set'}
+                  {!storeLocations.length && isFreightAdmin && <> (set it in System Settings → Store Locations)</>}
+                </span>
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Input
                   id="quotation-location"
@@ -1182,11 +1408,10 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
                   value={locationText}
                   allowClear
                   onChange={(event) => { locationSkipRef.current = ''; setLocationText(event.target.value); }}
-                  placeholder="https://maps.google.com/?q=12.97,77.59  or  12.97, 77.59"
-                  style={{ maxWidth: 520 }}
+                  placeholder="Paste here (Ctrl+V): https://maps.app.goo.gl/...  or  12.97, 77.59"
+                  style={{ maxWidth: 560 }}
                 />
-                <Button icon={<SnippetsOutlined />} onClick={pasteLocation}>Paste location</Button>
-                {/* Distance from the branch, filled in automatically once the link is read. */}
+                {/* KM from the store location, filled in automatically as soon as a location is pasted. */}
                 <Input
                   readOnly
                   aria-label="Distance in km"
@@ -1201,17 +1426,49 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
               </div>
               <div className="mt-1 text-[11px] leading-4" aria-live="polite">
                 {locationState.status === 'loading' && <span className="text-gray-400">Working out the distance…</span>}
-                {locationState.status === 'ok' && <span className="text-emerald-600">Location found ({Number(locationState.lat).toFixed(5)}, {Number(locationState.lng).toFixed(5)}). Freight is filled in below.</span>}
+                {locationState.status === 'ok' && (
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                    {(locationState.distances?.length ? locationState.distances : [locationState]).map((d, index) => (
+                      <span key={`${d.from}-${index}`} className={index === 0 ? 'font-semibold text-emerald-600' : 'text-gray-500'}>
+                        {d.from ? `${d.from}: ` : ''}
+                        {Number(d.distanceKm || 0).toLocaleString('en-IN', { maximumFractionDigits: 1 })} km
+                        {d.method === 'road' ? '' : ' (approx.)'}
+                        {Number(d.minutes) > 0 ? ` · ${d.minutes} min` : ''}
+                        {index === 0 && (locationState.distances?.length || 0) > 1 ? ' (nearest)' : ''}
+                      </span>
+                    ))}
+                    <a href={`https://www.google.com/maps/search/?api=1&query=${locationState.lat},${locationState.lng}`} target="_blank" rel="noreferrer">open map</a>
+                  </span>
+                )}
                 {locationState.status === 'error' && <span className="text-amber-600">{locationState.message}</span>}
-                {locationState.status === 'idle' && <span className="text-gray-400">Freight is worked out from the branch to this point.</span>}
+                {locationState.status === 'idle' && <span className="text-gray-400">Paste the customer location: the distance from the store comes up by itself.</span>}
               </div>
             </div>
           </Section>
 
           <Section title="2 · Items" flush extra={(
-            <Button type="primary" icon={<AppstoreAddOutlined />} disabled={!targetReady || requestMode} onClick={() => setBrowserOpen(true)}>
-              {requestMode ? `Approved Products (${items.length})` : `Browse Products ${items.length ? `(${items.length})` : ''}`}
-            </Button>
+            <Space wrap>
+              {/* When the customer asks for the piece or sq.ft price, show that column (and print it in the PDF). */}
+              <Button
+                type={showPcPrice ? 'primary' : 'default'}
+                ghost={showPcPrice}
+                onClick={() => setShowPcPrice((value) => !value)}
+                aria-pressed={showPcPrice}
+              >
+                {showPcPrice ? 'Hide Pc / Box price' : 'Show Pc / Box price'}
+              </Button>
+              <Button
+                type={showSqftPrice ? 'primary' : 'default'}
+                ghost={showSqftPrice}
+                onClick={() => setShowSqftPrice((value) => !value)}
+                aria-pressed={showSqftPrice}
+              >
+                {showSqftPrice ? 'Hide Sq.ft price' : 'Show Sq.ft price'}
+              </Button>
+              <Button type="primary" icon={<AppstoreAddOutlined />} disabled={!targetReady || requestMode} onClick={() => setBrowserOpen(true)}>
+                {requestMode ? `Approved Products (${items.length})` : `Browse Products ${items.length ? `(${items.length})` : ''}`}
+              </Button>
+            </Space>
           )}>
             <div className="border-b border-gray-100 bg-gray-50 px-3 py-2 text-xs text-gray-500">
               {targetReady ? pricingLabel : 'Select the customer and pricing audience before adding products.'}
@@ -1229,6 +1486,7 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
                   allowClear
                 />
                 <Button icon={<PlusOutlined />} onClick={addByCodes} loading={codeAdding} disabled={!targetReady || !codeInput.trim()}>Add</Button>
+                <ImageProductSearch disabled={!targetReady || codeAdding} onAdd={addCodes} />
                 <span className="text-[11px] text-gray-400">Adding a code that is already listed adds 1 to its quantity.</span>
               </div>
             )}
@@ -1237,7 +1495,7 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
                 const discountButton = (
                   <Button
                     size="middle"
-                    disabled={discountDisabled}
+                    disabled={discountDisabled || !items.length}
                     type={lineDiscount > 0 ? 'primary' : 'default'}
                     onClick={() => { setDiscountDraft(lineDiscount || null); setDiscountOpen((value) => !value); }}
                   >
@@ -1251,28 +1509,27 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
                     placement="bottomLeft"
                     open={discountOpen}
                     onOpenChange={(value) => { if (!value) setDiscountOpen(false); }}
-                    title="Discount on all products"
+                    title="Select discount for all products"
                     content={(
-                      <div className="w-56">
-                        <div className="flex items-center gap-2">
-                          <InputNumber
-                            autoFocus
-                            min={0}
-                            max={percentMax}
-                            precision={2}
-                            suffix="%"
-                            value={discountDraft}
-                            placeholder="0"
-                            style={{ width: 110 }}
-                            aria-label="Discount percent for all products"
-                            onChange={setDiscountDraft}
-                            onPressEnter={() => applyLineDiscount(discountDraft || 0)}
-                          />
-                          <Button type="primary" onClick={() => applyLineDiscount(discountDraft || 0)}>Apply</Button>
+                      // Pick one of the allowed percentages: only up to this user's limit
+                      // (set in User Management). Nothing is typed.
+                      <div className="w-64">
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {discountChoices.map((percent) => (
+                            <Button
+                              key={percent}
+                              size="small"
+                              type={lineDiscount === percent ? 'primary' : 'default'}
+                              onClick={() => applyLineDiscount(percent)}
+                              aria-label={`${percent}% discount`}
+                            >
+                              {percent}%
+                            </Button>
+                          ))}
                         </div>
-                        <div className="mt-1.5 flex items-center justify-between text-[11px] text-gray-400">
-                          <span>{discountLimit !== null ? `max ${discountLimit}%` : 'max 100%'}</span>
-                          {lineDiscount > 0 ? <Button type="link" size="small" className="!h-auto !p-0 !text-[11px]" onClick={() => applyLineDiscount(0)}>Clear</Button> : null}
+                        <div className="mt-2 flex items-center justify-between text-[11px] text-gray-400">
+                          <span>{discountLimit !== null ? `You can give up to ${discountLimit}%` : 'Up to 100%'}</span>
+                          {lineDiscount > 0 ? <Button type="link" size="small" danger className="!h-auto !p-0 !text-[11px]" onClick={() => applyLineDiscount(0)}>No discount</Button> : null}
                         </div>
                       </div>
                     )}
@@ -1353,32 +1610,11 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
                   <Col xs={12} md={6}>
                     <label htmlFor="quotation-freight" className="mb-1 block text-xs text-gray-500">Freight charges</label>
                     <InputNumber id="quotation-freight" min={0} prefix="₹" readOnly={freightLocked} value={form.freightCharges} onChange={(value) => { setFreightManual(true); setForm((current) => ({ ...current, freightCharges: value || 0 })); }} className="w-full" />
-                    {locationState.status === 'ok' && (
-                      <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] leading-4">
-                        <span className="text-emerald-600">
-                          ≈ {Number(locationState.distanceKm || 0).toLocaleString('en-IN', { maximumFractionDigits: 1 })} km
-                          {locationState.vehicle ? ` · ${Number(locationState.weightKg || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })} kg → ${locationState.vehicle.label}` : ''}
-                          {' · '}{money(locationState.freight ?? form.freightCharges)}
-                          {Number(locationState.trips) > 1 ? ` × ${locationState.trips} trips` : ''}
-                          {locationState.method === 'straight_line_estimate' ? ' (estimate)' : ''}
-                        </span>
-                        {freightLocked ? (
-                          <Button type="link" size="small" className="!h-auto !p-0 !text-[11px]" onClick={() => setFreightEditing(true)}>Edit</Button>
-                        ) : (
-                          <Button type="link" size="small" className="!h-auto !p-0 !text-[11px]" onClick={() => applyLocationFreight(locationState)}>Use auto</Button>
-                        )}
-                      </div>
-                    )}
-                    {locationState.status === 'ok' && locationState.missingWeightProducts?.length > 0 && (
-                      <div className="mt-1 text-[11px] leading-4 text-amber-600" title={locationState.missingWeightProducts.map((p) => p.name).join(', ')}>
-                        Weight missing for {locationState.missingWeightProducts.length} product(s) — set Weight per box in Product Master
-                      </div>
-                    )}
                     {isFreightAdmin && (
                       <Button type="link" size="small" className="!h-auto !p-0 !text-[11px]" onClick={() => setRatesOpen(true)}>Freight rates</Button>
                     )}
                     {isFreightAdmin && <FreightRatesModal open={ratesOpen} onClose={() => setRatesOpen(false)} onSaved={() => setRatesVersion((v) => v + 1)} />}
-                    <div className={`mt-1 text-[11px] leading-4 ${locationState.status === 'ok' ? 'hidden' : ''}`} aria-live="polite">
+                    <div className="mt-1 text-[11px] leading-4" aria-live="polite">
                       {freightAuto.status === 'loading' && <span className="text-gray-400">Calculating freight…</span>}
                       {freightAuto.status === 'found' && !freightManual && <span className="text-emerald-600">Auto: {money(freightAuto.amount)} for {freightPlace}</span>}
                       {freightAuto.status === 'found' && freightManual && Number(form.freightCharges || 0) !== Number(freightAuto.amount) && (
@@ -1418,7 +1654,10 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
                 <div>
                   <div className="space-y-2 text-sm tabular-nums">
                     <div className="flex justify-between text-gray-600"><span>Subtotal</span><span className="font-medium text-gray-800">{money(summary.subtotal ?? summary.taxableAmount)}</span></div>
-                    <div className="flex justify-between text-gray-600"><span>Discount</span><span className="font-medium text-gray-800">{money(summary.discountAmount ?? summary.totalDiscount)}</span></div>
+                    {/* Discount line only when a discount was actually given (like the charges below). */}
+                    {finiteNumber(summary.discountAmount ?? summary.totalDiscount) > 0 && (
+                      <div className="flex justify-between text-gray-600"><span>Discount</span><span className="font-medium text-gray-800">{money(summary.discountAmount ?? summary.totalDiscount)}</span></div>
+                    )}
                     {[['Freight', form.freightCharges], ['Loading', form.loadingCharges], ['Installation', form.installationCharges], ['Other charges', form.otherCharges]]
                       .filter(([, amount]) => finiteNumber(amount) > 0)
                       .map(([label, amount]) => <div key={label} className="flex justify-between text-gray-600"><span>{label}</span><span className="font-medium text-gray-800">{money(amount)}</span></div>)}

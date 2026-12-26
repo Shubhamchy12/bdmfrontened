@@ -87,16 +87,14 @@ const Header = ({ onMenuToggle }) => {
         {/* Company Logo */}
         <div className="flex items-center space-x-2">
           <img
-            src="/logo.jpeg"
+            src="/logo1.jpeg"
             alt="BDMTILES"
-            className="h-8 w-8 rounded object-contain"
+            className="h-11 w-11 shrink-0 rounded object-contain"
             onError={(e) => {
               e.target.style.display = 'none';
             }}
           />
-          <span className="text-lg font-bold text-gray-800 hidden sm:block">
-            BDM<span className="text-[#FF5F03]">TILES</span>
-          </span>
+          <span className="text-lg font-bold text-[#FF5F03] hidden sm:block">BDMTILES</span>
         </div>
       </div>
 

@@ -4,10 +4,11 @@ import {
   Tag, Tooltip, Typography, message,
 } from 'antd';
 import {
-  ExclamationCircleOutlined, ReloadOutlined, SearchOutlined, WarningOutlined,
+  AppstoreOutlined, ExclamationCircleOutlined, ReloadOutlined, SearchOutlined, WarningOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import api from '../../config/api';
+import { LotMasterPanel, LotStockPanel } from './ShadeLotPanels.jsx';
 
 const { Text, Title, Paragraph } = Typography;
 
@@ -203,17 +204,21 @@ const ShadeBatchRegistry = () => {
     + (data?.batch?.paddingIssues.length || 0);
 
   return (
-    <div style={{ padding: 24 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-        <div>
-          <Title level={4} style={{ margin: 0, color: BRAND }}>Shade & Batch Registry</Title>
-          <Text type="secondary">The shade and batch vocabulary actually in use, and where spellings have split your stock</Text>
+    <div>
+      {/* Plain white header, same style as the other masters. */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-5 py-4 shadow-sm">
+        <div className="flex items-center gap-3">
+          <span className="grid h-11 w-11 place-items-center rounded-xl bg-orange-50 text-xl text-[#FF5F03]"><AppstoreOutlined /></span>
+          <div>
+            <h1 className="m-0 text-xl font-bold text-gray-900">Shade &amp; Batch Registry</h1>
+            <p className="m-0 mt-0.5 text-sm text-gray-500">Production lots (shade, batch, caliber, grade), lot-wise stock, and spelling checks</p>
+          </div>
         </div>
         <Space>
           <Input
             allowClear
             prefix={<SearchOutlined />}
-            placeholder="Filter values"
+            placeholder="Filter shade / batch checks"
             style={{ width: 220 }}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -222,24 +227,24 @@ const ShadeBatchRegistry = () => {
         </Space>
       </div>
 
-      <Alert
-        type={totalProblems > 0 ? 'warning' : 'info'}
-        showIcon
-        style={{ marginBottom: 20 }}
-        message={totalProblems > 0
-          ? `${totalProblems} possible data-entry problem(s) found across shade and batch values`
-          : 'No duplicate or padded shade/batch values found'}
-        description={data?.note
-          || 'Shade and batch are free text and have no master list. Each distinct spelling is a separate stock bucket.'}
-      />
+      {totalProblems > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message={`${totalProblems} possible data-entry problem(s) found in shade / batch values. See the "Shade check" and "Batch check" tabs.`}
+        />
+      )}
 
       <Tabs
         items={[
+          { key: 'lots', label: 'Lot Master', children: <LotMasterPanel /> },
+          { key: 'lot-stock', label: 'Lot-wise Stock', children: <LotStockPanel /> },
           {
             key: 'shade',
             label: (
               <Space size={4}>
-                Shade
+                Shade check
                 {(data?.shade?.variantGroups.length || 0) + (data?.shade?.paddingIssues.length || 0) > 0 && (
                   <Tag color={CAUTION} style={{ marginInlineEnd: 0 }}>
                     {(data.shade.variantGroups.length + data.shade.paddingIssues.length)}
@@ -253,7 +258,7 @@ const ShadeBatchRegistry = () => {
             key: 'batch',
             label: (
               <Space size={4}>
-                Batch
+                Batch check
                 {(data?.batch?.variantGroups.length || 0) + (data?.batch?.paddingIssues.length || 0) > 0 && (
                   <Tag color={CAUTION} style={{ marginInlineEnd: 0 }}>
                     {(data.batch.variantGroups.length + data.batch.paddingIssues.length)}

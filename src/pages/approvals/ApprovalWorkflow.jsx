@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Table, Button, Input, Select, Tag, Space, message,
   Row, Col, Card, Statistic, Modal, Divider, Tabs, Badge, Alert
@@ -8,6 +9,7 @@ import {
   ClockCircleOutlined, EyeOutlined, ExclamationCircleOutlined, UserOutlined,
 } from '@ant-design/icons';
 import crmService from '../../services/crmService.js';
+import { useAuth } from '../../context/AuthContext.jsx';
 
 const TYPE_COLORS = {
   sales_order: 'blue', quotation: 'cyan', purchase_order: 'orange', credit_limit: 'red',
@@ -19,14 +21,177 @@ const STATUS_COLORS = {
 };
 const PRIORITY_COLORS = { low: 'default', medium: 'blue', high: 'orange', critical: 'red' };
 
+// Read-only list of every document in the branch with its status
+// (GET /approvals/documents). Approve / Reject still happens in the Pending tab.
+const KIND_COLORS = {
+  quotation: 'cyan', sales_order: 'blue', purchase_order: 'orange', sales_return: 'volcano',
+  stock_adjustment: 'purple', complaint: 'red', expense: 'gold', leave: 'geekblue', product_enquiry: 'lime',
+};
+const KIND_LINKS = {
+  quotation: (row) => `/sales-purchase/quotation-manager?quotation=${row._id}`,
+  product_enquiry: (row, user) => (user?.role === 'sales_executive' ? '/sales/my-enquiries' : '/finance/product-enquiries'),
+  sales_order: () => '/sales-purchase/sales-order-dashboard',
+  complaint: () => '/complaints/dashboard',
+};
+const docStatusColor = (status) => {
+  const s = String(status || '').toLowerCase();
+  if (['approved', 'accepted', 'converted', 'delivered', 'resolved', 'closed', 'paid', 'posted'].includes(s)) return 'green';
+  if (['rejected', 'cancelled', 'expired', 'reversed'].includes(s)) return 'red';
+  if (['pending', 'pending_approval', 'submitted', 'finance_review', 'open'].includes(s)) return 'orange';
+  return 'blue';
+};
+
+// fixedKind="quotation" turns this into the Quotations tab: no type chips, plus
+// received / balance / valid-till columns.
+function AllDocumentsPanel({ fixedKind = '' }) {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const [rows, setRows] = useState([]);
+  const [kinds, setKinds] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [kind, setKind] = useState(fixedKind);
+  const [onlyPending, setOnlyPending] = useState(false);
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState({ current: 1, pageSize: 20, total: 0 });
+
+  useEffect(() => {
+    const timer = setTimeout(() => { setSearch(searchInput.trim()); setPage((p) => ({ ...p, current: 1 })); }, 400);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await crmService.getApprovalDocuments({
+        page: page.current, limit: page.pageSize,
+        kind: kind || undefined, status: onlyPending ? 'pending' : undefined, search: search || undefined,
+      });
+      if (res.success) {
+        setRows(res.data || []);
+        setKinds(res.kinds || []);
+        setPage((p) => ({ ...p, total: res.pagination?.totalItems || 0 }));
+      }
+    } catch (err) { message.error(err.message || 'Could not load documents'); }
+    finally { setLoading(false); }
+  }, [page.current, page.pageSize, kind, onlyPending, search]);
+
+  useEffect(() => { load(); }, [load]);
+  // Reload when the header company / branch changes.
+  useEffect(() => {
+    const onBranch = () => load();
+    window.addEventListener('bdmtiles:branch-changed', onBranch);
+    return () => window.removeEventListener('bdmtiles:branch-changed', onBranch);
+  }, [load]);
+
+  const totalAll = kinds.reduce((s, k) => s + (k.count || 0), 0);
+  const isQuotations = fixedKind === 'quotation';
+  const fixedCount = kinds.find((k) => k.kind === fixedKind)?.count || 0;
+  const fixedLabel = fixedKind === 'product_enquiry' ? 'enquir' : 'quotation';
+  const inrCell = (v, cls = 'font-semibold') => (typeof v === 'number' ? <span className={cls}>₹{v.toLocaleString('en-IN')}</span> : '—');
+  const chip = (key, label, count) => (
+    <button key={key || 'all'} type="button" onClick={() => { setKind(key); setPage((p) => ({ ...p, current: 1 })); }}
+      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition"
+      style={kind === key ? { background: '#0f2b5b', color: '#fff', borderColor: '#0f2b5b' } : { background: '#fff', color: '#374151', borderColor: '#e5e7eb' }}>
+      {label}
+      <span className={`rounded-full px-1.5 text-[11px] font-semibold ${kind === key ? 'bg-white/20' : 'bg-gray-100 text-gray-500'}`}>{count}</span>
+    </button>
+  );
+
+  // Percentage widths with a fixed layout: the table always fits the screen, no side scroll.
+  const w = isQuotations
+    ? { number: '17%', date: '8%', amount: '9%', received: '9%', balance: '9%', valid: '8%', status: '11%', by: '8%', open: '4%' }
+    : { type: '11%', number: '16%', date: '9%', amount: '9%', status: '13%', by: '9%', open: '4%' };
+  const columns = [
+    ...(fixedKind ? [] : [{ title: 'Type', dataIndex: 'kindLabel', width: w.type, render: (v, r) => <Tag color={KIND_COLORS[r.kind] || 'default'} className="mr-0 max-w-full truncate">{v}</Tag> }]),
+    { title: 'Number', dataIndex: 'number', width: w.number, render: (v) => <span className="font-mono text-[11px] font-semibold text-blue-600 break-all">{v || '—'}</span> },
+    { title: 'Date', dataIndex: 'date', width: w.date, render: (v) => <span className="text-xs">{v ? new Date(v).toLocaleDateString('en-IN') : '—'}</span> },
+    {
+      title: 'Party / Details', key: 'party',
+      render: (_, r) => (
+        <div className="min-w-0">
+          <div className="truncate text-sm font-medium text-gray-800">{r.party || '—'}</div>
+          {(r.phone || r.note) && <div className="truncate text-[11px] text-gray-400">{[r.phone, r.note].filter(Boolean).join(' · ')}</div>}
+        </div>
+      ),
+    },
+    { title: 'Amount', dataIndex: 'amount', width: w.amount, align: 'right', render: (v) => inrCell(v) },
+    ...(isQuotations ? [
+      { title: 'Received', dataIndex: 'received', width: w.received, align: 'right', render: (v) => inrCell(v, 'text-green-600') },
+      { title: 'Balance', dataIndex: 'balance', width: w.balance, align: 'right', render: (v) => inrCell(v, v > 0 ? 'font-semibold text-red-600' : 'text-gray-500') },
+      {
+        title: 'Valid till', dataIndex: 'validUntil', width: w.valid,
+        render: (v, r) => {
+          if (!v) return '—';
+          const expired = new Date(v) < new Date() && !['accepted', 'converted'].includes(r.status);
+          return <span className={`text-xs ${expired ? 'text-red-600' : ''}`}>{new Date(v).toLocaleDateString('en-IN')}</span>;
+        },
+      },
+    ] : []),
+    {
+      title: 'Status', key: 'status', width: w.status,
+      render: (_, r) => (
+        <Space size={4} wrap>
+          <Tag color={docStatusColor(r.status)} className="mr-0 capitalize">{String(r.status || '—').replace(/_/g, ' ')}</Tag>
+          {r.needsApproval && <Tag color="orange" className="mr-0">Needs approval</Tag>}
+        </Space>
+      ),
+    },
+    { title: 'By', dataIndex: 'by', width: w.by, ellipsis: true, render: (v) => <span className="text-xs">{v || '—'}</span> },
+    {
+      title: '', key: 'open', width: w.open, align: 'center',
+      render: (_, r) => (KIND_LINKS[r.kind]
+        ? <Button type="text" size="small" icon={<EyeOutlined />} className="text-blue-600" onClick={() => navigate(KIND_LINKS[r.kind](r, user))} />
+        : null),
+    },
+  ];
+
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        {fixedKind ? (
+          <div className="text-sm text-gray-600">
+            <span className="font-semibold text-gray-800">{fixedCount}</span>{' '}
+            {fixedLabel === 'enquir' ? (fixedCount === 1 ? 'enquiry' : 'enquiries') : `quotation${fixedCount === 1 ? '' : 's'}`} in the selected branch
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {chip('', 'All', totalAll)}
+            {kinds.map((k) => chip(k.kind, k.label, k.count))}
+          </div>
+        )}
+        <Space wrap>
+          <Input allowClear prefix={<SearchOutlined className="text-gray-400" />} placeholder="Number, party, mobile..." value={searchInput} onChange={(e) => setSearchInput(e.target.value)} className="w-64" />
+          <Button type={onlyPending ? 'primary' : 'default'} onClick={() => { setOnlyPending((v) => !v); setPage((p) => ({ ...p, current: 1 })); }}>
+            {onlyPending ? 'Showing: needs approval' : 'Only needs approval'}
+          </Button>
+          <Button icon={<ReloadOutlined />} onClick={load} loading={loading} />
+        </Space>
+      </div>
+      <Table
+        columns={columns} dataSource={rows} rowKey={(r) => `${r.kind}-${r._id}`} loading={loading} size="small" tableLayout="fixed"
+        rowClassName={(r) => (r.needsApproval ? 'bg-orange-50' : '')}
+        pagination={{ ...page, showSizeChanger: true, showTotal: (t, r) => (r?.length ? `${r[0]}-${r[1]} of ${t}` : `${t}`) }}
+        onChange={(pag) => setPage((p) => ({ ...p, current: pag.current, pageSize: pag.pageSize }))}
+      />
+    </div>
+  );
+}
+
+// Who can review approval requests. Everyone else (e.g. a sales executive) opens this
+// page read-only: All Documents and Quotations, scoped to their own records server-side.
+export const APPROVAL_REVIEW_PERMISSIONS = ['sales.order.approve', 'po.approve', 'finance.management', 'dealer.discounts', 'credit.note', 'debit.note', 'system.management'];
+
 const ApprovalWorkflow = () => {
+  const { hasPermission, user } = useAuth();
+  const canReview = user?.role !== 'sales_executive' && APPROVAL_REVIEW_PERMISSIONS.some((p) => hasPermission(p));
   const [approvals, setApprovals] = useState([]);
   const [loading, setLoading] = useState(false);
   const [stats, setStats] = useState({});
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20, total: 0 });
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState(undefined);
-  const [activeTab, setActiveTab] = useState('pending');
+  const [activeTab, setActiveTab] = useState('documents');
 
   const [approveModal, setApproveModal] = useState(null);
   const [rejectModal, setRejectModal] = useState(null);
@@ -43,7 +208,7 @@ const ApprovalWorkflow = () => {
     crmService.getApprovalStats().then(r => { if (r.success) setStats(r.data); }).catch(() => {});
   };
 
-  useEffect(() => { loadStats(); }, []);
+  useEffect(() => { if (canReview) loadStats(); }, [canReview]);
 
   const fetchApprovals = useCallback(async () => {
     setLoading(true);
@@ -51,7 +216,7 @@ const ApprovalWorkflow = () => {
       const params = {
         page: pagination.current, limit: pagination.pageSize, search,
         type: typeFilter,
-        status: activeTab === 'all' ? undefined : activeTab,
+        status: ['pending', 'approved', 'rejected'].includes(activeTab) ? activeTab : undefined,
       };
       const res = await crmService.getApprovals(params);
       if (res.success) {
@@ -62,7 +227,8 @@ const ApprovalWorkflow = () => {
     finally { setLoading(false); }
   }, [pagination.current, pagination.pageSize, search, typeFilter, activeTab]);
 
-  useEffect(() => { fetchApprovals(); }, [fetchApprovals]);
+  // All Documents and Quotations load their own data.
+  useEffect(() => { if (canReview && !['documents', 'quotations'].includes(activeTab)) fetchApprovals(); }, [fetchApprovals, activeTab, canReview]);
 
   // Everything the reviewer needs to see is fetched on demand, when the modal
   // opens — the list itself stays light. The reference document (Sales Order,
@@ -166,6 +332,9 @@ const ApprovalWorkflow = () => {
   const detailOnlyColumn = columns[columns.length - 1];
 
   const tabItems = [
+    { key: 'documents', label: 'All Documents', children: <AllDocumentsPanel /> },
+    { key: 'quotations', label: 'Quotations', children: <AllDocumentsPanel fixedKind="quotation" /> },
+    { key: 'enquiries', label: 'Enquiries', children: <AllDocumentsPanel fixedKind="product_enquiry" /> },
     { key: 'pending',
       label: <span>Pending <Badge count={stats.pending || 0} size="small" /></span>,
       children: (
@@ -196,7 +365,8 @@ const ApprovalWorkflow = () => {
           pagination={{ ...pagination, showSizeChanger: true, showTotal: (t, r) => `${r[0]}-${r[1]} of ${t}` }}
           onChange={pag => setPagination(p => ({ ...p, current: pag.current, pageSize: pag.pageSize }))} />
       )},
-  ];
+    // Without review rights only the read-only document views are shown.
+  ].filter((tab) => canReview || ['documents', 'quotations', 'enquiries'].includes(tab.key));
 
   const money = (v) => typeof v === 'number' ? `₹${v.toLocaleString('en-IN')}` : (v ?? '—');
   const date = (v) => v ? new Date(v).toLocaleString('en-IN') : '—';
@@ -208,10 +378,13 @@ const ApprovalWorkflow = () => {
           <h1 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
             <CheckSquareOutlined className="text-green-600 text-xl" /> Approval Workflow
           </h1>
-          <p className="text-sm text-gray-500 mt-0.5">Review and approve pending requests</p>
+          <p className="text-sm text-gray-500 mt-0.5">
+            {canReview ? 'Review and approve pending requests' : 'Your quotations, sales orders, enquiries and complaints with their current status'}
+          </p>
         </div>
       </div>
 
+      {canReview && (<>
       {(stats.pending > 0) && (
         <Alert type="warning" showIcon className="mb-4"
           message={<span><strong>{stats.pending}</strong> requests are pending your approval</span>}
@@ -245,6 +418,7 @@ const ApprovalWorkflow = () => {
         <Button icon={<ReloadOutlined />} onClick={() => { fetchApprovals(); loadStats(); }}>Refresh</Button>
         </div>
       </div>
+      </>)}
 
       <div className="bg-white rounded-lg border border-gray-200">
         <Tabs activeKey={activeTab} onChange={tab => { setActiveTab(tab); setPagination(p => ({ ...p, current: 1 })); }}

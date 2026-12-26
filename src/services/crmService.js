@@ -16,6 +16,8 @@ const crmService = {
   overrideLeadAvailability: (userId, data) => api.patch(`/leads/availability/${userId}`, data),
   getLeadVisits: (id) => api.get(`/leads/${id}/visits`),
   createLeadVisit: (id, data) => api.post(`/leads/${id}/visits`, data),
+  // Replace a lead's list of sites (customer with several locations).
+  updateLeadSites: (id, sites) => api.put(`/leads/${id}/sites`, { sites }),
   updateLeadVisitStatus: (id, visitId, data) => api.patch(`/leads/${id}/visits/${visitId}/status`, data),
   createLead: (data) => api.post('/leads', data),
   updateLead: (id, data) => api.put(`/leads/${id}`, data),
@@ -58,6 +60,8 @@ const crmService = {
   // Approvals
   getApprovals: (params) => api.get('/approvals', { params }),
   getApprovalStats: () => api.get('/approvals/stats'),
+  // Every quotation / order / PO / return / adjustment / complaint / expense / leave with its status.
+  getApprovalDocuments: (params) => api.get('/approvals/documents', { params }),
   getApprovalDetail: (id) => api.get(`/approvals/${id}`),
   createApproval: (data) => api.post('/approvals', data),
   approveRequest: (id, data) => api.patch(`/approvals/${id}/approve`, data),

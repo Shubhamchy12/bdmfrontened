@@ -107,7 +107,7 @@ const Login = () => {
         <div className="absolute -bottom-32 -left-20 w-96 h-96 rounded-full bg-white/5" />
         <div className="relative flex items-center gap-3">
           <div className="bg-white rounded-xl p-2 shadow-lg">
-            <img src="/logo.jpeg" alt="BDMTILES" className="w-10 h-10 object-contain" />
+            <img src="/logo1.jpeg" alt="BDMTILES" className="w-12 h-12 object-contain" />
           </div>
           <span className="text-xl font-bold tracking-wide">BDM<span className="text-[#FF8534]">TILES</span></span>
         </div>
@@ -140,7 +140,7 @@ const Login = () => {
         >
           <div className="flex flex-col items-center mb-6 lg:hidden">
             <div className="bg-white rounded-xl p-2.5 shadow-md border border-gray-100 mb-2">
-              <img src="/logo.jpeg" alt="BDMTILES" className="w-12 h-12 object-contain" />
+              <img src="/logo1.jpeg" alt="BDMTILES" className="w-14 h-14 object-contain" />
             </div>
             <h1 className="text-lg font-bold text-gray-900 m-0">BDMTILES</h1>
           </div>

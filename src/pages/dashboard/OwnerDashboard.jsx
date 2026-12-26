@@ -6,6 +6,7 @@ import {
   Col,
   DatePicker,
   Empty,
+  Input,
   Modal,
   Row,
   Segmented,
@@ -247,6 +248,135 @@ const SummaryTile = ({ label, value, currency = false, accent, icon, note, onCli
     </div>
   </Col>
 );
+// Sales executive tile: the main number on top and a second "pending" line in the
+// same box, below a divider. Same look as SummaryTile.
+const SeTile = ({ label, value, currency = false, accent, icon, note, subLabel, subValue, subCurrency = false, subNote, onClick }) => (
+  <Col xs={24} sm={12} xl={6}>
+    <div
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onClick={onClick}
+      onKeyDown={onClick ? (event) => { if (event.key === 'Enter') onClick(); } : undefined}
+      className={`kpi-tile relative overflow-hidden rounded-2xl bg-white ${onClick ? 'kpi-tile--link' : ''}`}
+      style={{ '--kpi-accent': accent }}
+    >
+      <div className="relative z-10 px-3 pt-2.5 pb-2.5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-gray-500 truncate">{label}</div>
+            <div className="mt-0.5 text-lg font-bold leading-tight truncate" style={{ color: accent }}>
+              {value === null || value === undefined
+                ? <span className="text-sm font-normal text-gray-400">Unavailable</span>
+                : currency ? formatCurrency(value) : formatNumber(value)}
+            </div>
+            {note && <div className="text-[10px] text-gray-400 truncate">{note}</div>}
+          </div>
+          {icon && (
+            <span
+              className="flex shrink-0 items-center justify-center rounded-full text-white"
+              style={{ width: 32, height: 32, background: accent, fontSize: 14, boxShadow: `0 6px 14px ${accent}40` }}
+            >
+              {icon}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+    {/* The pending figure is its own box, directly under the main box. */}
+    {subLabel && (
+      <div
+        role={onClick ? 'button' : undefined}
+        tabIndex={onClick ? 0 : undefined}
+        onClick={onClick}
+        onKeyDown={onClick ? (event) => { if (event.key === 'Enter') onClick(); } : undefined}
+        className={`kpi-tile relative mt-2.5 overflow-hidden rounded-2xl bg-white ${onClick ? 'kpi-tile--link' : ''}`}
+        style={{ '--kpi-accent': CAUTION }}
+      >
+        <div className="relative z-10 flex items-center justify-between gap-2 px-3 py-2.5">
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-gray-500 truncate">{subLabel}</div>
+            {subNote && <div className="text-[10px] text-gray-400 truncate">{subNote}</div>}
+          </div>
+          <div className="shrink-0 text-lg font-bold" style={{ color: CAUTION }}>
+            {subValue === null || subValue === undefined ? '—' : subCurrency ? formatCurrency(subValue) : formatNumber(subValue)}
+          </div>
+        </div>
+      </div>
+    )}
+  </Col>
+);
+// Sales executive dashboard: every customer this executive has quoted (or is assigned in
+// Customer Master), with quotation count, accepted value, received and balance.
+const QUOTE_STATUS_COLOR = { accepted: 'green', converted: 'green', sent: 'blue', approved: 'cyan', draft: 'default', pending_approval: 'orange', expired: 'red', cancelled: 'red' };
+const SeCustomers = ({ onOpen }) => {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState('');
+  useEffect(() => {
+    setLoading(true);
+    reportService.getSeCustomers()
+      .then((res) => setRows(Array.isArray(res?.data) ? res.data : []))
+      .catch(() => setRows([]))
+      .finally(() => setLoading(false));
+  }, []);
+  const term = search.trim().toLowerCase();
+  const shown = term
+    ? rows.filter((r) => [r.name, r.mobile, r.customerCode, r.city, r.address].some((v) => String(v || '').toLowerCase().includes(term)))
+    : rows;
+  const totals = rows.reduce((t, r) => ({ accepted: t.accepted + r.acceptedValue, received: t.received + r.received, balance: t.balance + r.balance }), { accepted: 0, received: 0, balance: 0 });
+  const columns = [
+    {
+      title: 'Customer', key: 'name', render: (_, r) => (
+        <div className="min-w-0">
+          <div className="text-sm font-medium text-gray-800 truncate">{r.name || '—'}{r.mobile ? <span className="text-gray-500"> ({r.mobile})</span> : null}</div>
+          <div className="text-[11px] text-gray-400 truncate">{[r.customerCode, r.city || r.address, titleCase(r.customerType || '')].filter(Boolean).join(' · ') || '—'}</div>
+        </div>
+      ),
+    },
+    { title: 'Quotations', dataIndex: 'quotations', width: 100, align: 'center', render: (v, r) => <span>{v}{r.pending ? <span className="text-[11px] text-orange-600"> ({r.pending} pending)</span> : null}</span> },
+    { title: 'Accepted', dataIndex: 'acceptedValue', width: 110, align: 'right', render: (v) => formatCurrency(v) },
+    { title: 'Received', dataIndex: 'received', width: 110, align: 'right', render: (v) => <span className="text-green-600">{formatCurrency(v)}</span> },
+    { title: 'Balance', dataIndex: 'balance', width: 110, align: 'right', render: (v) => <span className={v > 0 ? 'font-semibold text-red-600' : 'text-gray-500'}>{formatCurrency(v)}</span> },
+    {
+      title: 'Last quotation', key: 'last', width: 190, render: (_, r) => (r.lastQuotation ? (
+        <div className="text-xs">
+          <div className="font-mono text-blue-600">{r.lastQuotation}</div>
+          <div className="text-gray-400">{dayjs(r.lastQuotationDate).format('DD MMM YYYY')} <Tag color={QUOTE_STATUS_COLOR[r.lastStatus] || 'default'} className="ml-1 mr-0 text-[10px]">{titleCase(r.lastStatus)}</Tag></div>
+        </div>
+      ) : <span className="text-xs text-gray-400">No quotation yet</span>),
+    },
+  ];
+  return (
+    <Card
+      size="small"
+      className="dashboard-panel mb-3"
+      title={<span className="font-semibold text-gray-700">My customers <span className="ml-1 text-xs font-normal text-gray-400">{rows.length} customers · Balance {formatCurrency(totals.balance)}</span></span>}
+      extra={(
+        <Space size={6}>
+          <Input allowClear size="small" placeholder="Name, mobile, code, city" value={search} onChange={(e) => setSearch(e.target.value)} style={{ width: 200 }} />
+          {onOpen && <Button size="small" onClick={onOpen}>Customer Master</Button>}
+        </Space>
+      )}
+    >
+      <Table
+        rowKey={(r) => r.mobile || r.customerId || r.name}
+        size="small" loading={loading} dataSource={shown} columns={columns} scroll={{ x: 820 }}
+        pagination={{ pageSize: 10, hideOnSinglePage: true, showSizeChanger: false }}
+        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No customers yet. Customers appear here once you create a quotation." /> }}
+        summary={() => (rows.length ? (
+          <Table.Summary.Row>
+            <Table.Summary.Cell index={0}><span className="font-semibold">Total</span></Table.Summary.Cell>
+            <Table.Summary.Cell index={1} align="center">{rows.reduce((s, r) => s + r.quotations, 0)}</Table.Summary.Cell>
+            <Table.Summary.Cell index={2} align="right">{formatCurrency(totals.accepted)}</Table.Summary.Cell>
+            <Table.Summary.Cell index={3} align="right"><span className="text-green-600">{formatCurrency(totals.received)}</span></Table.Summary.Cell>
+            <Table.Summary.Cell index={4} align="right"><span className="font-semibold text-red-600">{formatCurrency(totals.balance)}</span></Table.Summary.Cell>
+            <Table.Summary.Cell index={5} />
+          </Table.Summary.Row>
+        ) : null)}
+      />
+    </Card>
+  );
+};
 // Purchase and Amount boxes, added later. They are switched on once for users who
 // already saved a field choice, so the new boxes appear without a Reset.
 const NEW_DASHBOARD_FIELDS = [
@@ -348,6 +478,20 @@ const OwnerDashboard = () => {
   }, [scope, companyId, profitParams, loadBalances]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Sales executive login: their own four tiles instead of the business-wide strip.
+  const isSalesExecutive = user?.role === 'sales_executive';
+  const [seStats, setSeStats] = useState(null);
+  const loadSe = useCallback(async () => {
+    if (!isSalesExecutive) return;
+    try {
+      const response = await reportService.getSeDashboard();
+      setSeStats(response?.data || null);
+    } catch {
+      setSeStats(null);
+    }
+  }, [isSalesExecutive]);
+  useEffect(() => { loadSe(); }, [loadSe]);
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
@@ -613,7 +757,7 @@ const OwnerDashboard = () => {
               options={[{ label: 'Selected branch', value: 'branch' }, { label: 'All branches', value: 'all' }]}
             />
           )}
-          <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>Refresh</Button>
+          <Button icon={<ReloadOutlined />} onClick={() => { load(); loadSe(); }} loading={loading}>Refresh</Button>
         </div>
       </div>
 
@@ -626,6 +770,37 @@ const OwnerDashboard = () => {
         <Empty description="Dashboard data is unavailable" />
       ) : (
         <>
+          {isSalesExecutive ? (
+          <Row gutter={[10, 10]} className="mb-3">
+            <SeTile
+              icon={<FileTextOutlined />} label="Today Quotation" accent={BRAND}
+              value={seStats?.todayQuotations?.count}
+              subLabel="Pending Quotation" subValue={seStats?.pendingQuotations?.count}
+              subNote={seStats ? formatCurrency(seStats.pendingQuotations.value) : undefined}
+              onClick={openIfAllowed('/sales-purchase/quotation-manager', ['quotation.management'])}
+            />
+            <SeTile
+              icon={<ShoppingCartOutlined />} label="Total Sales Order" accent={NAVY}
+              value={seStats?.salesOrders?.count}
+              subLabel="This Month" subValue={seStats?.salesOrders?.monthCount}
+              subNote={seStats ? formatCurrency(seStats.salesOrders.monthValue) : undefined}
+              onClick={openIfAllowed('/sales-purchase/sales-order-dashboard', ['sales.order.dashboard'])}
+            />
+            <SeTile
+              icon={<RiseOutlined />} label="Today Sales" currency accent={POSITIVE}
+              value={seStats?.todaySales?.value}
+              subLabel="Pending Sales" subValue={seStats?.pendingSales?.value} subCurrency
+              subNote={seStats ? `${formatNumber(seStats.pendingSales.count)} orders not delivered` : undefined}
+              onClick={openIfAllowed('/sales-purchase/sales-order-dashboard', ['sales.order.dashboard'])}
+            />
+            <SeTile
+              icon={<DollarOutlined />} label="Today Collection" currency accent="#2F54EB"
+              value={seStats?.todayCollection?.value}
+              subLabel="Pending Collection" subValue={seStats?.pendingCollection} subCurrency
+              subNote="Balance to receive"
+            />
+          </Row>
+          ) : (
           <Row gutter={[10, 10]} className="mb-3">
             <SummaryTile icon={<RiseOutlined />} label="Today Sales" value={sales?.todaySales} currency accent={BRAND} note={sales ? `${formatNumber(sales.todayOrders)} orders today` : undefined} onClick={openIfAllowed('/sales-purchase/sales-order-dashboard', ['sales.order.dashboard'])} />
             <SummaryTile icon={<BarChartOutlined />} label="This Month Sales" value={sales?.monthSales} currency accent={NAVY} note={sales?.monthGrowth === null || sales?.monthGrowth === undefined ? undefined : `${sales.monthGrowth >= 0 ? "+" : ""}${sales.monthGrowth}% vs last month`} onClick={openIfAllowed('/sales-purchase/sales-order-dashboard', ['sales.order.dashboard'])} />
@@ -634,17 +809,19 @@ const OwnerDashboard = () => {
             <SummaryTile icon={<ShoppingCartOutlined />} label="Pending Orders" value={sales?.pendingOrders} accent={CAUTION} note="Awaiting processing" onClick={openIfAllowed('/sales-purchase/sales-order-dashboard', ['sales.order.dashboard'])} />
             <SummaryTile icon={<CheckSquareOutlined />} label="Pending Approvals" value={approvals?.pending} accent={approvals?.pending > 0 ? URGENT : POSITIVE} note={approvals?.pending > 0 ? "Needs your action" : "All clear"} onClick={openIfAllowed('/approvals', ['dashboard.view'])} />
           </Row>
+          )}
 
           {isGlobalRole && activeCompanyIds.length > 0 && (
             <CompanyComparison companyIds={activeCompanyIds} profitParams={profitParams} />
           )}
 
-          {/* 2 — At-a-glance: quick actions, today's snapshot and sales trend. */}
-          <Row gutter={[10, 10]} className="mb-3">
+          {/* 2 — At-a-glance: quick actions, today's snapshot and sales trend.
+              Sales executive login: a compact version (smaller text, padding and chart). */}
+          <Row gutter={[10, 10]} className={`mb-3 ${isSalesExecutive ? 'se-compact' : ''}`}>
             {quickActions.length > 0 && (
-              <Col xs={24} md={12} xl={10}>
+              <Col xs={24} md={isSalesExecutive ? 8 : 12} xl={isSalesExecutive ? 5 : 10}>
                 <Card size="small" className="dashboard-panel h-full" title={<span className="font-semibold text-gray-700">Quick actions</span>}>
-                  <div className="grid grid-cols-2 xl:grid-cols-3 gap-2">
+                  <div className={isSalesExecutive ? 'grid grid-cols-1 gap-1.5' : 'grid grid-cols-2 xl:grid-cols-3 gap-2'}>
                     {quickActions.map((action) => (
                       <button
                         key={action.label}
@@ -661,7 +838,7 @@ const OwnerDashboard = () => {
               </Col>
             )}
 
-            <Col xs={24} md={12} xl={7}>
+            <Col xs={24} md={isSalesExecutive ? 16 : 12} xl={isSalesExecutive ? 9 : 7}>
               <Card size="small" className="dashboard-panel h-full" title={<span className="font-semibold text-gray-700">Today at a glance <span className="ml-1 text-xs font-normal text-gray-400">{dayjs().format('DD MMM')}</span></span>}>
                 <div className="divide-y divide-gray-100">
                   {todaySnapshot.map((item) => (
@@ -697,10 +874,10 @@ const OwnerDashboard = () => {
             </Col>
 
             {sales && (
-              <Col xs={24} xl={7}>
+              <Col xs={24} xl={isSalesExecutive ? 10 : 7}>
                 <Card size="small" className="dashboard-panel h-full" title={<span className="font-semibold text-gray-700">Sales trend <span className="ml-1 text-xs font-normal text-gray-400">Last 7 days</span></span>}>
                   <div className="relative">
-                    <ResponsiveContainer width="100%" height={150}>
+                    <ResponsiveContainer width="100%" height={isSalesExecutive ? 80 : 150}>
                       <AreaChart data={weekTrend} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                         <defs>
                           <linearGradient id="salesGradient" x1="0" y1="0" x2="0" y2="1">
@@ -725,6 +902,9 @@ const OwnerDashboard = () => {
               </Col>
             )}
           </Row>
+          {/* Sales executives get their customer list instead of the Business sections. */}
+          {isSalesExecutive && <SeCustomers onOpen={openIfAllowed('/masters/customers', ['customer.master', 'customer.view', 'dealer.master'])} />}
+          {!isSalesExecutive && (<>
           {/* 3 — Field picker. Only the ticked fields (and their sections) are shown below. */}
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
             <div className="text-[13px] font-semibold text-gray-700">
@@ -1161,6 +1341,7 @@ const OwnerDashboard = () => {
               </Panel>
             ))}
           </div>
+          </>)}
         </>
       )}
     </div>

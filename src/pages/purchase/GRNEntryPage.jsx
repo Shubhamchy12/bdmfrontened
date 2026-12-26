@@ -6,6 +6,7 @@ import masterService from '../../services/masterService.js';
 import { createIdempotencyKey } from '../../config/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { ProductImage } from '../../components/ImageLightbox.jsx';
+import LotAutoComplete from '../../components/LotAutoComplete.jsx';
 
 const STATUS_COLORS = {
   draft: 'default', verified: 'orange', approved: 'green', posted: 'blue',
@@ -388,8 +389,16 @@ const CreateGRN = ({ onClose, onSuccess, editGRN = null }) => {
     { title: 'Accepted', width: 75, render: (_, r) => <span className="text-xs font-semibold text-green-600">{r.acceptedQty}</span> },
     { title: 'Short', width: 65, render: (_, r) => <span className="text-xs text-orange-500">{r.shortQty}</span> },
     { title: 'Damaged', width: 75, render: (_, r) => <InputNumber size="small" min={0} value={r.damagedQty} onChange={v => updateItem(r.key, 'damagedQty', v)} className="w-full" /> },
-    { title: 'Shade', width: 80, render: (_, r) => <Input size="small" value={r.shade} onChange={e => updateItem(r.key, 'shade', e.target.value)} placeholder="—" /> },
-    { title: 'Batch', width: 80, render: (_, r) => <Input size="small" value={r.batch} onChange={e => updateItem(r.key, 'batch', e.target.value)} placeholder="—" /> },
+    { title: 'Shade', width: 100, render: (_, r) => (
+      <LotAutoComplete productId={r.product} field="shade" value={r.shade}
+        onChange={v => updateItem(r.key, 'shade', v)}
+        onPickLot={lot => { updateItem(r.key, 'shade', lot.shade); updateItem(r.key, 'batch', lot.batch || ''); }} />
+    ) },
+    { title: 'Batch', width: 100, render: (_, r) => (
+      <LotAutoComplete productId={r.product} field="batch" value={r.batch}
+        onChange={v => updateItem(r.key, 'batch', v)}
+        onPickLot={lot => { updateItem(r.key, 'batch', lot.batch || ''); if (!r.shade) updateItem(r.key, 'shade', lot.shade); }} />
+    ) },
     { title: 'Warehouse', width: 120, render: (_, r) => (
       <Select size="small" value={r.warehouse} onChange={v => updateItem(r.key, 'warehouse', v)} className="w-full"
         options={warehouses.map(w => ({ value: w._id, label: w.name }))} placeholder="Select" allowClear />

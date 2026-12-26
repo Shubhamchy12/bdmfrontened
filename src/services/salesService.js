@@ -13,6 +13,12 @@ const salesService = {
   // Sales Orders
   getOrders: (params) => api.get('/sales-orders', { params }),
   getOrder: (id, params) => api.get(`/sales-orders/${id}`, { params }),
+  // Where the order is in Quotation -> Order -> Stock/Purchase -> Pick -> Dispatch -> Invoice -> Payment.
+  getOrderProcess: (id, params) => api.get(`/sales-orders/${id}/process`, { params, silent: true }),
+  // Purchase Requisition for the quantity not in stock (then PR -> supplier quotation -> PO -> GRN).
+  raiseShortageRequisition: (id) => api.post(`/sales-orders/${id}/shortage-requisition`),
+  // After the GRN: reserve the arrived stock for the order's backorder.
+  reserveOrderStock: (id) => api.post(`/sales-orders/${id}/reserve-stock`),
   updateOrder: (id, data) => api.put(`/sales-orders/${id}`, data),
   updateStatus: (id, data) => api.patch(`/sales-orders/${id}/status`, data),
   requestRemainingCancellation: (id, data) => api.post(`/sales-orders/${id}/remaining-cancellation/request`, data),
@@ -88,6 +94,16 @@ const salesService = {
   cancelReturn: (id) => api.patch(`/sales-returns/${id}/cancel`),
   getReturnStats: () => api.get('/sales-returns/stats'),
   getOrdersForDealer: (dealerId) => api.get(`/sales-returns/orders-for-dealer/${dealerId}`),
+  // Invoices a credit note can be raised against: { dealer } or { mobile } (retail), kind=financial for value-only notes.
+  getCreditNoteInvoices: (params) => api.get('/sales-returns/invoices-for-party', { params }),
+  // Issued credit notes in GSTR-1 (CDNR / CDNUR) layout for a date range.
+  getCreditNoteGstr1: (params) => api.get('/sales-returns/gstr1', { params }),
+  // KM from the store location to a customer location (not freight).
+  getCustomerDistance: (location) => api.post('/quotations/distance', { location }, { silent: true }),
+  getStoreLocation: () => api.get('/quotations/base-location'),
+  saveStoreLocation: (data) => api.put('/quotations/base-location', data),
+  getGstReturnSettings: () => api.get('/sales-returns/gst-settings'),
+  saveGstReturnSettings: (annualReturnDates) => api.put('/sales-returns/gst-settings', { annualReturnDates }),
 
   // Payments
   getPayments: (params) => api.get('/payments', { params }),
@@ -112,6 +128,12 @@ const salesService = {
   // Freight for a delivery location: { pincode?, address?, city? } -> { found, amount, matchedBy, pincode, area, city, message }
   estimateFreight: (params) => api.get('/quotations/freight-estimate', { params }),
   getQuotationProducts: (params) => api.get('/quotations/product-browser', { params }),
+  // Photo of a tile -> products whose photo looks alike (codes + match %).
+  searchProductsByImage: (file) => {
+    const formData = new FormData();
+    formData.append('image', file);
+    return api.post('/quotations/search-by-image', formData, { timeout: 60 * 1000 });
+  },
   createQuotation: (data) => api.post('/quotations', data),
   updateQuotation: (id, data) => api.put(`/quotations/${id}`, data),
   updateQuotationValidity: (id, data) => api.patch(`/quotations/${id}/validity`, data),

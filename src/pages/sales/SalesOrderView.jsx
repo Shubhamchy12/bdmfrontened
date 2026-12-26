@@ -11,6 +11,7 @@ import { useNavigate } from 'react-router-dom';
 import salesService from '../../services/salesService.js';
 import api, { createIdempotencyKey } from '../../config/api.js';
 import { ProductImage } from '../../components/ImageLightbox.jsx';
+import SalesOrderProcess from '../../components/sales/SalesOrderProcess.jsx';
 
 const STATUS_COLORS = {
   draft: 'default', confirmed: 'blue', approved: 'cyan', processing: 'orange',
@@ -53,6 +54,8 @@ const SalesOrderView = ({ orderId, branchId, readOnlyBranch = false, onClose, on
   const detailRequestSequence = useRef(0);
   const invoiceGenerationKey = useRef(createIdempotencyKey());
   const pickListGenerationKey = useRef(createIdempotencyKey());
+  // Bumped after a pick list or invoice is generated so the process line reloads.
+  const [processVersion, setProcessVersion] = useState(0);
 
   const fetchOrder = useCallback(async () => {
     if (!orderId) return;
@@ -348,6 +351,7 @@ const SalesOrderView = ({ orderId, branchId, readOnlyBranch = false, onClose, on
                     if (response.success) {
                       invoiceGenerationKey.current = createIdempotencyKey();
                       message.success(`${response.data.invoiceNumber} generated!`);
+                      setProcessVersion((v) => v + 1);
                     }
                   } catch (error) { message.error(error.message); }
                 }}>Generate GST Invoice</Button>
@@ -359,6 +363,7 @@ const SalesOrderView = ({ orderId, branchId, readOnlyBranch = false, onClose, on
                     if (response.success) {
                       pickListGenerationKey.current = createIdempotencyKey();
                       message.success(`${response.data.pickListNumber} generated!`);
+                      setProcessVersion((v) => v + 1);
                     }
                   } catch (error) { message.error(error.message); }
                 }}>Generate Pick List</Button>
@@ -378,6 +383,15 @@ const SalesOrderView = ({ orderId, branchId, readOnlyBranch = false, onClose, on
                 description="Switch the active branch before confirming, cancelling, generating a pick list, or generating an invoice for this Sales Order."
               />
             )}
+
+            {/* Quotation -> Order -> Stock / Purchase -> Pick -> Dispatch -> Invoice -> Payment */}
+            <SalesOrderProcess
+              order={order}
+              branchId={branchId}
+              readOnlyBranch={readOnlyBranch}
+              refreshKey={processVersion}
+              onChanged={fetchOrder}
+            />
 
             {/* Hero Top Metric Banner */}
             <div className="rounded-xl border border-slate-200 bg-gradient-to-r from-slate-50 via-white to-blue-50/40 p-4 shadow-2xs">

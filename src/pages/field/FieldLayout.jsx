@@ -198,6 +198,7 @@ export default function FieldLayout({ children }) {
           </nav>
         </div>
         <LeadAlertPopup />
+        {/* Accounts' reply to an enquiry no longer pops up: it shows on the quotation line. */}
         {/* Opens the attendance selfie camera by itself after sign-in, on whichever field
             page the executive lands, if today's day has not started yet. */}
         {hasPermission('se.attendance.view') && <StartDayButton autoStart hideButton userId={user?._id} />}

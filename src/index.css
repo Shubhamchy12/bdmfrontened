@@ -109,6 +109,22 @@
 .dashboard-panel .ant-card-body {
   padding: 14px 16px;
 }
+/* Sales executive dashboard: smaller Quick actions / Today at a glance / Sales trend. */
+.se-compact .dashboard-panel .ant-card-head {
+  min-height: 34px;
+  padding: 0 12px;
+}
+.se-compact .dashboard-panel .ant-card-head-title {
+  padding: 6px 0;
+  font-size: 12px;
+}
+.se-compact .dashboard-panel .ant-card-body {
+  padding: 8px 12px;
+}
+.se-compact .dashboard-panel button {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
 
 .dashboard-page .ant-tabs-nav {
   margin-bottom: 14px;

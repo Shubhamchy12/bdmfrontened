@@ -115,9 +115,9 @@ const menuConfig = {
       },
       {
         id: 'masters-parties',
-        title: 'Dealers, Customers & Suppliers',
+        title: 'Customer',
         // A Sales Executive only gets Customer Master (and Employee Targets) here.
-        roleTitles: { sales_executive: 'Customer' },
+        roleTitles: { sales_executive: 'Customer', finance_manager: 'Customer' },
         icon: Users,
         hasSubmenu: true,
         items: [
@@ -168,58 +168,50 @@ const menuConfig = {
       },
       { id: 'my-leads', title: 'My Leads', icon: Smartphone, path: '/se-app/leads', permission: 'lead.app', excludeRoles: ['finance_manager'] },
       { id: 'lead-management', title: 'Lead Management', icon: Target, path: '/crm/lead-management', permission: 'lead.view', excludeRoles: ['finance_manager'] },
+      // Enquiries a sales executive sent to accounts, with accounts' reply.
+      { id: 'my-enquiries', title: 'My Enquiries', icon: FileText, path: '/sales/my-enquiries', permissions: ['product.enquiry.create', 'quotation.management'], excludeRoles: ['finance_manager', 'owner', 'super_admin'] },
       { id: 'followup-manager', title: 'Follow-Up Manager', icon: Calendar, path: '/crm/followup-manager', permission: 'lead.followup', excludeRoles: ['sales_executive', 'finance_manager'] },
       { id: 'customer-360', title: 'Customer 360', icon: Users, path: '/crm/customer-360', permission: 'lead.view' },
     ],
   },
   salesPurchase: {
     id: 'sales-purchase',
-    title: 'Sales & Purchase',
+    // Sales only, in the order the work happens: Quotation -> Sales Order -> Invoice -> Payment,
+    // then returns. Purchase pages are in their own "Purchase" module below.
+    // (The id stays 'sales-purchase' so role limits and saved permissions keep working.)
+    title: 'Sales',
     icon: ShoppingCart,
     hasSubmenu: true,
     group: 'Sales',
-    modulePermissions: ['sales.order.dashboard', 'sales.order.create', 'sales.order.approve', 'quotation.management', 'dealer.discounts', 'po.management', 'po.approve', 'grn.entry', 'invoice', 'payment', 'credit.note', 'debit.note'],
+    modulePermissions: ['sales.order.dashboard', 'sales.order.create', 'sales.order.approve', 'quotation.management', 'dealer.discounts', 'invoice', 'payment', 'credit.note'],
     items: [
-      {
-        id: 'sales-group',
-        title: 'Sales',
-        icon: ShoppingCart,
-        hasSubmenu: true,
-        items: [
-          { id: 'sales-order-dashboard', title: 'Sales Orders', icon: BarChart, path: '/sales-purchase/sales-order-dashboard', permission: 'sales.order.dashboard', excludeRoles: ['finance_manager'] },
-          { id: 'website-orders', title: 'Website Orders', icon: Globe, path: '/sales-purchase/website-orders', permission: 'sales.order.dashboard', excludeRoles: ['sales_executive', 'finance_manager'] },
-          { id: 'quotation-manager', title: 'Quotations', icon: FileText, path: '/sales-purchase/quotation-manager', permission: 'quotation.management', excludeRoles: ['finance_manager'] },
-          { id: 'discount-mapping', title: 'Discount Mapping', icon: Percent, path: '/sales-purchase/discount-mapping', permission: 'dealer.discounts', excludeRoles: ['sales_executive', 'finance_manager'] },
-          { id: 'credit-note', title: 'Credit Note / Sales Return', icon: FileText, path: '/sales-purchase/credit-note', permission: 'credit.note', excludeRoles: ['sales_executive'] },
-        ],
-      },
-      {
-        id: 'purchase-group',
-        title: 'Purchase',
-        icon: ClipboardList,
-        hasSubmenu: true,
-        excludeRoles: ['sales_executive'],
-        items: [
-          { id: 'purchase-requisition', title: 'Purchase Requisition', icon: ClipboardList, path: '/sales-purchase/purchase-requisition', permissions: ['po.management', 'po.approve'] },
-          { id: 'supplier-quotations', title: 'Supplier Quotations', icon: FileCheck, path: '/sales-purchase/supplier-quotations', permissions: ['po.management', 'po.approve'] },
-          { id: 'po-management', title: 'Purchase Orders', icon: FileText, path: '/sales-purchase/po-management', permissions: ['po.management', 'po.approve'] },
-          { id: 'grn-entry', title: 'GRN Entry', icon: PackageCheck, path: '/sales-purchase/grn-entry', permission: 'grn.entry' },
-          { id: 'purchase-return', title: 'Purchase Returns / Debit Notes', icon: RefreshCw, path: '/sales-purchase/purchase-return', permission: 'debit.note' },
-        ],
-      },
-      {
-        id: 'billing-group',
-        title: 'Billing & Payments',
-        icon: Receipt,
-        hasSubmenu: true,
-        excludeRoles: ['sales_executive'],
-        items: [
-          { id: 'dealer-invoice', title: 'Invoices & Billing', icon: Receipt, path: '/sales-purchase/invoices', permission: 'invoice' },
-          { id: 'dealer-payments', title: 'Dealer Payments', icon: CreditCard, path: '/sales-purchase/dealer-payments', permission: 'payment' },
-          { id: 'supplier-invoice', title: 'Supplier Invoice', icon: ReceiptIcon, path: '/sales-purchase/supplier-invoice', permission: 'invoice' },
-          { id: 'supplier-payments', title: 'Supplier Payments', icon: CreditCard, path: '/sales-purchase/supplier-payments', permission: 'payment' },
-        ],
-      },
+      { id: 'quotation-manager', title: 'Quotations', icon: FileText, path: '/sales-purchase/quotation-manager', permission: 'quotation.management', excludeRoles: ['finance_manager'] },
+      { id: 'sales-order-dashboard', title: 'Sales Orders', icon: BarChart, path: '/sales-purchase/sales-order-dashboard', permission: 'sales.order.dashboard', excludeRoles: ['finance_manager'] },
+      { id: 'dealer-invoice', title: 'Invoices', icon: Receipt, path: '/sales-purchase/invoices', permission: 'invoice', excludeRoles: ['sales_executive'] },
+      { id: 'dealer-payments', title: 'Customer Payments', icon: CreditCard, path: '/sales-purchase/dealer-payments', permission: 'payment', excludeRoles: ['sales_executive'] },
+      { id: 'credit-note', title: 'Credit Note / Sales Return', icon: FileText, path: '/sales-purchase/credit-note', permission: 'credit.note', excludeRoles: ['sales_executive'] },
+      { id: 'website-orders', title: 'Website Orders', icon: Globe, path: '/sales-purchase/website-orders', permission: 'sales.order.dashboard', excludeRoles: ['sales_executive', 'finance_manager'] },
+      { id: 'discount-mapping', title: 'Discount Mapping', icon: Percent, path: '/sales-purchase/discount-mapping', permission: 'dealer.discounts', excludeRoles: ['sales_executive', 'finance_manager'] },
+    ],
+  },
+
+  // Buying stock from suppliers: requisition -> supplier quotation -> PO -> GRN -> supplier bill & payment.
+  purchase: {
+    id: 'purchase',
+    title: 'Purchase',
+    icon: ClipboardList,
+    hasSubmenu: true,
+    group: 'Sales',
+    excludeRoles: ['sales_executive'],
+    modulePermissions: ['po.management', 'po.approve', 'grn.entry', 'invoice', 'payment', 'debit.note'],
+    items: [
+      { id: 'purchase-requisition', title: 'Purchase Requisition', icon: ClipboardList, path: '/sales-purchase/purchase-requisition', permissions: ['po.management', 'po.approve'] },
+      { id: 'supplier-quotations', title: 'Supplier Quotations', icon: FileCheck, path: '/sales-purchase/supplier-quotations', permissions: ['po.management', 'po.approve'] },
+      { id: 'po-management', title: 'Purchase Orders', icon: FileText, path: '/sales-purchase/po-management', permissions: ['po.management', 'po.approve'] },
+      { id: 'grn-entry', title: 'GRN Entry', icon: PackageCheck, path: '/sales-purchase/grn-entry', permission: 'grn.entry' },
+      { id: 'supplier-invoice', title: 'Supplier Invoice', icon: ReceiptIcon, path: '/sales-purchase/supplier-invoice', permission: 'invoice' },
+      { id: 'supplier-payments', title: 'Supplier Payments', icon: CreditCard, path: '/sales-purchase/supplier-payments', permission: 'payment' },
+      { id: 'purchase-return', title: 'Purchase Returns / Debit Notes', icon: RefreshCw, path: '/sales-purchase/purchase-return', permission: 'debit.note' },
     ],
   },
 
@@ -792,6 +784,7 @@ const menuConfig = {
         roles: ['super_admin', 'owner'],
       },
       { id: 'dealer-app-access', title: 'Dealer App Access', icon: Smartphone, path: '/system/dealer-app-access', permission: 'dealer.app.manage' },
+      { id: 'store-locations', title: 'Store Locations', icon: MapPin, path: '/system/store-locations', roles: ['owner', 'super_admin', 'admin'] },
       { id: 'system-health', title: 'System Health', icon: Activity, path: '/system/health', permission: 'system.management' },
       { id: 'recycle-bin', title: 'Recycle Bin', icon: Archive, path: '/system/recycle-bin', permission: 'users.manage' },
     ],
@@ -811,7 +804,7 @@ const ROLE_MODULES = {
     'dashboard', 'approvals', 'masters', 'crm', 'sales-purchase', 'complaints', 'finance', 'my-account', 'customer-reviews',
   ]),
   finance_manager: new Set([
-    'dashboard', 'approvals', 'masters', 'crm', 'sales-purchase', 'inventory', 'warehouse', 'complaints',
+    'dashboard', 'approvals', 'masters', 'crm', 'sales-purchase', 'purchase', 'inventory', 'warehouse', 'complaints',
     'finance', 'reports', 'my-account', 'customer-reviews',
   ]),
 };
@@ -829,6 +822,7 @@ export const getRoleMenuSections = () => [
   menuConfig.masters,
   menuConfig.crm,
   menuConfig.salesPurchase,
+  menuConfig.purchase,
   menuConfig.customerReviews,
   menuConfig.inventory,
   menuConfig.warehouse,

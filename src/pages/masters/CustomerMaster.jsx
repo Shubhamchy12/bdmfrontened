@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Table, Button, Input, Select, Tag, Space, Form, InputNumber, Modal, message, Tooltip, Row, Col, Card, Statistic, DatePicker } from 'antd';
 import { PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined, ReloadOutlined, EyeOutlined, UserOutlined, TeamOutlined, ShopOutlined, ToolOutlined } from '@ant-design/icons';
 import api from '../../config/api.js';
@@ -90,6 +90,30 @@ const CustomerMaster = () => {
   useEffect(() => { fetchCustomers(); }, [fetchCustomers]);
   useEffect(() => { fetchStats(); }, [fetchStats]);
 
+  // Walk-in customers who accepted a quotation are added to Customer Master on the
+  // server. Older acceptances are picked up here once when the page opens.
+  const [syncing, setSyncing] = useState(false);
+  const syncFromQuotations = useCallback(async ({ quiet = false } = {}) => {
+    setSyncing(true);
+    try {
+      const res = await api.post('/customers/sync-from-quotations', {}, { silent: quiet });
+      if (res.success) {
+        if (res.data?.created) { fetchCustomers(); fetchStats(); }
+        if (!quiet) message.success(res.message);
+        else if (res.data?.created) message.success(res.message);
+      }
+    } catch (err) { if (!quiet) message.error(err.message || 'Could not import customers'); }
+    finally { setSyncing(false); }
+  }, [fetchCustomers, fetchStats]);
+  // Run once per page open (React dev mode mounts effects twice; two parallel imports
+  // could both create the same customer).
+  const autoSynced = useRef(false);
+  useEffect(() => {
+    if (autoSynced.current) return;
+    autoSynced.current = true;
+    syncFromQuotations({ quiet: true });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const openModal = (customer = null) => {
     setEditingCustomer(customer);
     if (customer) {
@@ -143,36 +167,78 @@ const CustomerMaster = () => {
   const isProjectType = ['builder', 'architect', 'contractor'].includes(customerType);
 
   const columns = [
+    // Fixed percentage widths: the whole row fits the screen, no sideways scroll.
     {
-      title: 'Code', dataIndex: 'customerCode', key: 'code', width: 100,
-      render: v => <span className="text-xs font-mono text-blue-600">{v}</span>,
+      // Shown as "Name (mobile)" for every customer, code underneath.
+      title: 'Customer', key: 'customer', width: '25%', align: 'center',
+      render: (_, r) => {
+        const label = r.contactNumber ? `${r.name} (${r.contactNumber})` : r.name;
+        return (
+          <div className="min-w-0 text-center">
+            <div className="truncate text-sm font-semibold text-gray-800" title={label}>{label}</div>
+            <div className="truncate font-mono text-[11px] text-blue-600">{r.customerCode}</div>
+          </div>
+        );
+      },
     },
     {
-      title: 'Name', dataIndex: 'name', key: 'name', width: 160,
-      render: v => <span className="text-sm font-medium">{v}</span>,
+      title: 'Email', key: 'contact', width: '14%', align: 'center',
+      render: (_, r) => (
+        <div className="truncate text-sm text-gray-600" title={r.email}>{r.email || <span className="text-gray-300">-</span>}</div>
+      ),
     },
     {
-      title: 'Type', dataIndex: 'customerType', key: 'type', width: 110,
-      render: v => <Tag color={getTypeColor(v)}>{v?.replace('_', ' ')}</Tag>,
+      title: 'Type / Source', key: 'type', width: '12%', align: 'center',
+      render: (_, r) => (
+        <div className="flex flex-col items-center gap-1">
+          <Tag color={getTypeColor(r.customerType)} className="mr-0 capitalize">{r.customerType?.replace('_', ' ')}</Tag>
+          {r.source && <span className="text-[11px] capitalize text-gray-500">{r.source.replace(/_/g, ' ')}</span>}
+        </div>
+      ),
     },
-    { title: 'Contact', dataIndex: 'contactNumber', key: 'contact', width: 120 },
-    { title: 'Email', dataIndex: 'email', key: 'email', width: 160, render: v => <span className="text-xs">{v || '-'}</span> },
-    { title: 'City', dataIndex: 'city', key: 'city', width: 100 },
+    { title: 'City', dataIndex: 'city', key: 'city', width: '10%', align: 'center', ellipsis: true, render: v => v || <span className="text-gray-300">-</span> },
     {
-      title: 'Source', dataIndex: 'source', key: 'source', width: 110,
-      render: v => v ? <Tag>{v.replace('_', ' ')}</Tag> : '-',
-    },
-    { title: 'Assigned SE', key: 'se', width: 120, render: (_, r) => r.assignedSalesExecutive?.name || '-' },
-    {
-      title: 'Outstanding', dataIndex: 'currentOutstanding', key: 'outstanding', width: 110,
-      render: v => <span className={`text-sm font-medium ${(v || 0) > 0 ? 'text-red-600' : 'text-green-600'}`}>₹{(v || 0).toLocaleString()}</span>,
-    },
-    {
-      title: 'Status', dataIndex: 'status', key: 'status', width: 80,
-      render: s => <Tag color={s === 'active' ? 'green' : s === 'blocked' ? 'red' : 'orange'}>{s}</Tag>,
+      title: 'Sales Executive', key: 'se', width: '14%', align: 'center',
+      render: (_, r) => (r.assignedSalesExecutive?.name ? (
+        <div className="flex min-w-0 items-center justify-center gap-1.5">
+          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-blue-50 text-[10px] font-bold text-blue-600">
+            {r.assignedSalesExecutive.name.charAt(0).toUpperCase()}
+          </span>
+          <span className="truncate text-sm font-medium text-gray-800" title={r.assignedSalesExecutive.name}>{r.assignedSalesExecutive.name}</span>
+        </div>
+      ) : <span className="text-xs italic text-gray-400">Not assigned</span>),
     },
     {
-      title: 'Actions', key: 'actions', width: 100, fixed: 'right',
+      // Accepted quotations (total / received / balance) plus any billed outstanding.
+      title: <span className="whitespace-nowrap">Amount</span>, key: 'amount', width: 160, align: 'center',
+      render: (_, r) => {
+        const q = r.quotationSummary || {};
+        const inr = (v) => `₹${Number(v || 0).toLocaleString('en-IN')}`;
+        const billed = Number(r.currentOutstanding || 0);
+        if (!q.total && !billed) return <span className="text-sm text-gray-400">₹0</span>;
+        return (
+          <Tooltip title={`${q.count || 0} accepted quotation(s): ${inr(q.total)} · received ${inr(q.received)}${billed ? ` · invoice due ${inr(billed)}` : ''}`}>
+            <div className="text-center leading-tight">
+              {q.total > 0 && <div className="text-sm font-semibold text-gray-800">{inr(q.total)}</div>}
+              {q.total > 0 && (
+                <div className="text-[11px]">
+                  <span className="text-green-600">Paid {inr(q.received)}</span>
+                  <span className="mx-1 text-gray-300">·</span>
+                  <span className={q.balance > 0 ? 'font-semibold text-red-600' : 'text-green-600'}>Due {inr(q.balance)}</span>
+                </div>
+              )}
+              {billed > 0 && <div className="text-[11px] font-semibold text-red-600">Invoice due {inr(billed)}</div>}
+            </div>
+          </Tooltip>
+        );
+      },
+    },
+    {
+      title: 'Status', dataIndex: 'status', key: 'status', width: 90, align: 'center',
+      render: s => <Tag color={s === 'active' ? 'green' : s === 'blocked' ? 'red' : 'orange'} className="mr-0 capitalize">{s}</Tag>,
+    },
+    {
+      title: 'Actions', key: 'actions', width: 96, align: 'center',
       render: (_, record) => (
         <Space size="small">
           <Tooltip title="View">
@@ -203,6 +269,9 @@ const CustomerMaster = () => {
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-gray-800">Customer Master</h1>
         <Space>
+          <Tooltip title="Jin walk-in customers ki quotation accept hui hai, unhe Customer Master mein jodein">
+            <Button icon={<TeamOutlined />} loading={syncing} onClick={() => syncFromQuotations()}>Import from quotations</Button>
+          </Tooltip>
           {canWrite && <ModuleRecycleBin module="customer" title="Deleted Customers" onRestore={fetchCustomers} />}
           {canWrite && <Button type="primary" icon={<PlusOutlined />} onClick={() => openModal()}>Add Customer</Button>}
         </Space>
@@ -256,7 +325,6 @@ const CustomerMaster = () => {
           {STATUS_OPTIONS.map(s => <Option key={s.value} value={s.value}>{s.label}</Option>)}
         </Select>
         <Button onClick={() => { setSearch(''); setFilters({ customerType: undefined, status: undefined }); }}>Reset</Button>
-        <Button icon={<ReloadOutlined />} onClick={() => { fetchCustomers(); fetchStats(); }}>Refresh</Button>
         <Button icon={<ReloadOutlined />} onClick={() => { fetchCustomers(); fetchStats(); }} loading={loading}>Refresh</Button>
       </div>
 
@@ -268,7 +336,7 @@ const CustomerMaster = () => {
           rowKey="_id"
           loading={loading}
           size="small"
-          scroll={{ x: 1200 }}
+          tableLayout="fixed"
           pagination={{
             current: pagination.current,
             pageSize: pagination.pageSize,
@@ -282,7 +350,7 @@ const CustomerMaster = () => {
 
       {/* View Modal — read-only, so a look doesn't risk becoming an accidental edit */}
       <Modal
-        title={viewCustomer ? `Customer: ${viewCustomer.name}` : 'Customer'}
+        title={viewCustomer ? `Customer: ${viewCustomer.name}${viewCustomer.contactNumber ? ` (${viewCustomer.contactNumber})` : ''}` : 'Customer'}
         open={Boolean(viewCustomer)}
         onCancel={() => setViewCustomer(null)}
         footer={[
