@@ -9,10 +9,10 @@ import {
   PlusOutlined, SearchOutlined, ReloadOutlined, EyeOutlined,
   SendOutlined, CheckCircleOutlined, CloseCircleOutlined,
   SwapOutlined, DeleteOutlined, PrinterOutlined, FileTextOutlined,
-  SyncOutlined, WarningOutlined, StopOutlined, FilterOutlined, CalendarOutlined, ShoppingCartOutlined,
+  SyncOutlined, WarningOutlined, FilterOutlined, CalendarOutlined, ShoppingCartOutlined,
   HistoryOutlined, AuditOutlined, ShopOutlined, SafetyCertificateOutlined, UserOutlined,
   LockOutlined, UnlockOutlined, MailOutlined, WhatsAppOutlined, EditOutlined,
-  ClockCircleOutlined, InboxOutlined, DollarOutlined, ThunderboltOutlined,
+  ClockCircleOutlined, DollarOutlined,
   PhoneOutlined, EnvironmentOutlined
 } from '@ant-design/icons';
 import { QUOTATION_TERMS, extraQuotationTerms } from '../../utils/quotationTerms.js';
@@ -23,7 +23,6 @@ import masterService from '../../services/masterService.js';
 import productService from '../../services/productService.js';
 import ProductSelectionModal from '../../components/ProductSelectionModal.jsx';
 import AuthoritativeQuotationModal from './AuthoritativeQuotationModal.jsx';
-import ModuleRecycleBin from '../../components/ModuleRecycleBin.jsx';
 import getImageUrl from '../../utils/imageUrl.js';
 import { buildQuotationPrintHtml } from '../../utils/quotationPrint.js';
 import { generateQuotationPdfBlob, quotationPdfFileName } from '../../utils/quotationPdf.js';
@@ -54,7 +53,6 @@ const CUSTOMER_TYPE_OPTIONS = ['dealer', 'wholesaler', 'retail', 'distributor', 
 const APPROVAL_OPTIONS = ['not_required', 'pending', 'approved', 'rejected'].map(value => ({ value, label: value.replace(/_/g, ' ') }));
 const CONVERSION_OPTIONS = ['none', 'partial', 'full'].map(value => ({ value, label: value }));
 const VALIDITY_OPTIONS = ['active', 'expired', 'expiring_soon', 'no_expiry'].map(value => ({ value, label: value.replace(/_/g, ' ') }));
-const STOCK_OPTIONS = ['available', 'partial', 'out_of_stock', 'fully_converted'].map(value => ({ value, label: value.replace(/_/g, ' ') }));
 
 const SORT_OPTIONS = [
   ['createdAt', 'Created'], ['updatedAt', 'Updated'], ['quotationDate', 'Quotation date'],
@@ -101,17 +99,6 @@ const PILL_PROPS = {
   style: { whiteSpace: 'normal', maxWidth: '100%', lineHeight: '16px', textAlign: 'center' },
 };
 
-const QueueModeBadge = ({ readiness }) => {
-  if (!readiness) return null;
-  const queued = readiness.queueMode === 'queued_fifo' || readiness.queued === true;
-  const approvedSent = readiness.eligibilityReason === 'sent_preserving_approved_fifo';
-  const label = queued ? (approvedSent ? 'Approved-sent FIFO' : 'FIFO queued') : 'Physical-only';
-  const title = queued
-    ? 'Competes for live stock in its preserved FIFO order.'
-    : `Live physical availability only; this quotation does not consume FIFO stock (${readiness.eligibilityReason || 'not eligible'}).`;
-  return <Tooltip title={title}><Tag color={queued ? 'blue' : 'default'} {...PILL_PROPS}>{label}</Tag></Tooltip>;
-};
-
 // Stock snapshots on quotation items are historical only. Every current badge
 // and conversion gate consumes the server-computed live FIFO readiness.
 const computeQuotationStockStatus = (quotation) => {
@@ -131,49 +118,6 @@ const computeQuotationStockStatus = (quotation) => {
     requiredQty: Number(readiness.totalRequiredQty || 0),
     queued: Boolean(readiness.queued),
   };
-};
-
-const QuotationStockBadge = ({ quotation }) => {
-  const { status, allocatedQty, requiredQty, queued } = computeQuotationStockStatus(quotation);
-  const title = queued
-    ? 'FIFO allocation for conversion-eligible or approved-sent quotations'
-    : `Current physical stock only (${quotation?.stockReadiness?.eligibilityReason || 'not FIFO eligible'})`;
-
-  if (status === 'fully_converted') return (
-    <Tooltip title="Every quotation quantity has been converted">
-      <span className="inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-4 bg-purple-100 text-purple-800 border-purple-300">
-        <span>✓</span><span>Fully Converted</span>
-      </span>
-    </Tooltip>
-  );
-  if (status === 'unknown') return (
-    <Tooltip title="Current stock status could not be calculated">
-      <span className="inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-4 bg-gray-100 text-gray-500 border-gray-200">
-        <span>⚪</span><span>Unknown</span>
-      </span>
-    </Tooltip>
-  );
-  if (status === 'ready') return (
-    <Tooltip title={title}>
-      <span className="inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-4 bg-green-100 text-green-800 border-green-300">
-        <span>🟢</span><span>Available</span>
-      </span>
-    </Tooltip>
-  );
-  if (status === 'partial') return (
-    <Tooltip title={title}>
-      <span className="inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-4 bg-yellow-100 text-yellow-800 border-yellow-300">
-        <span>🟡</span><span>Partial ({allocatedQty}/{requiredQty})</span>
-      </span>
-    </Tooltip>
-  );
-  return (
-    <Tooltip title={title}>
-      <span className="inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-4 bg-red-100 text-red-800 border-red-300">
-        <span>🔴</span><span>Out of Stock</span>
-      </span>
-    </Tooltip>
-  );
 };
 
 /**
@@ -699,7 +643,7 @@ const QuotationManager = () => {
           {formatCalendarDate(v)}
         </span>
       )},
-    { title: 'Customer / Dealer', key: 'customer', width: '15%', onCell: cellMiddle,
+    { title: 'Customer / Dealer', key: 'customer', width: '24%', onCell: cellMiddle,
       render: (_, r) => (
         <div className="min-w-0">
           <div className="truncate text-sm font-semibold text-gray-900" title={r.dealerName || r.customerName}>{r.dealerName || r.customerName || '—'}</div>
@@ -710,38 +654,23 @@ const QuotationManager = () => {
       render: (_, r) => <span className="text-xs">{r.items?.length || 0}</span> },
     { title: 'Total', dataIndex: 'grandTotal', width: '10%', align: 'right', onCell: cellMiddle,
       render: v => <span className="text-sm font-bold tabular-nums text-gray-900">{formatMoney(v)}</span> },
-    { title: 'Status', dataIndex: 'status', width: '11%', onCell: cellMiddle,
+    { title: 'Status', dataIndex: 'status', width: '17%', onCell: cellMiddle,
       render: (s, r) => {
         const effectiveStatus = r.effectiveStatus || s;
         return (
           <div className="flex flex-col items-start gap-1">
             <Tag color={STATUS_COLORS[effectiveStatus] || STATUS_COLORS[s]} {...PILL_PROPS}>{effectiveStatus?.replace(/_/g, ' ')}</Tag>
             {r.conversionState === 'partial' && <Tag color="purple" {...PILL_PROPS}>partially converted</Tag>}
-          </div>
-        );
-      }},
-    {
-      title: 'Stock Status', key: 'stockStatus', width: '15%', onCell: cellMiddle,
-      render: (_, r) => {
-        // For terminal quotations, stock status is irrelevant. A split parent is
-        // terminal too: its demand now lives on its children.
-        if (['converted', 'cancelled', 'split'].includes(r.status)) {
-          return <span className="text-xs text-gray-300">—</span>;
-        }
-        return (
-          <div className="flex min-w-0 flex-col items-start gap-1">
-            <QuotationStockBadge quotation={r} />
-            <HoldBadge quotation={r} />
+            {/* Stock status is not shown; hold and split still matter for the quotation. */}
+            {!['converted', 'cancelled', 'split'].includes(r.status) && <HoldBadge quotation={r} />}
             {r.splitRole && r.splitRole !== 'none' && (
               <Tag color={r.splitRole === 'parent' ? 'geekblue' : r.splitRole === 'available' ? 'green' : 'gold'} {...PILL_PROPS}>
                 {SPLIT_ROLE_LABELS[r.splitRole]}
               </Tag>
             )}
-            <QueueModeBadge readiness={r.stockReadiness} />
           </div>
         );
-      },
-    },
+      }},
     { title: 'Actions', width: '19%', align: 'center', onCell: cellMiddle,
       render: (_, r) => {
         const readiness = r.stockReadiness;
@@ -870,13 +799,6 @@ const QuotationManager = () => {
         </div>
         <Space wrap size="middle">
           <Button icon={<ReloadOutlined />} onClick={() => { fetchQuotations(); loadStats(); }}>Refresh</Button>
-          <ModuleRecycleBin module="quotation" title="Deleted Quotations" onRestore={fetchQuotations} />
-          <Button type="primary" icon={<PlusOutlined />} style={{ backgroundColor: '#FF5F03', borderColor: '#FF5F03' }} onClick={() => {
-            if (requestedDealerOrderRequest) navigate('/sales-purchase/quotation-manager', { replace: true });
-            setShowCreate(true);
-          }}>
-            New Quotation
-          </Button>
         </Space>
       </div>
 
@@ -916,14 +838,9 @@ const QuotationManager = () => {
         <StatTile label="Expired" value={stats.expired || 0} color="#ea580c" icon={<CalendarOutlined />} />
         <StatTile label="Cancelled" value={stats.cancelled || 0} color="#e11d48" icon={<CloseCircleOutlined />} />
       </div>
-      <StatGroupHeading>Stock &amp; conversion</StatGroupHeading>
+      <StatGroupHeading>Conversion</StatGroupHeading>
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile label="Live Available" value={stats.stockReadiness?.available || 0} color="#15803d" bg="#f0fdf4" icon={<CheckCircleOutlined />} />
-        <StatTile label="Live Partial Stock" value={stats.stockReadiness?.partial || 0} color="#d97706" bg="#fffbeb" icon={<WarningOutlined />} />
-        <StatTile label="Live Out of Stock" value={stats.stockReadiness?.outOfStock || 0} color="#dc2626" bg="#fef2f2" icon={<StopOutlined />} />
         <StatTile label="Fully Converted Qty" value={stats.stockReadiness?.fullyConverted || 0} color="#7e22ce" bg="#faf5ff" icon={<SwapOutlined />} />
-        <StatTile label="FIFO Queued" value={stats.stockReadiness?.queued?.total || 0} color="#2563eb" bg="#eff6ff" icon={<ThunderboltOutlined />} />
-        <StatTile label="Physical-only" value={stats.stockReadiness?.physicalOnly?.total || 0} color="#475569" bg="#f1f5f9" icon={<InboxOutlined />} />
         <StatTile label="Conversion None / Partial" value={`${stats.conversionState?.none || 0} / ${stats.conversionState?.partial || 0}`} color="#0891b2" bg="#ecfeff" icon={<SyncOutlined />} />
         <StatTile label="Conversion Full" value={stats.conversionState?.full || 0} color="#7e22ce" bg="#faf5ff" icon={<CheckCircleOutlined />} />
       </div>
@@ -995,7 +912,6 @@ const QuotationManager = () => {
                 <Col xs={24} sm={12} lg={6}><label className="mb-1 block text-xs text-gray-500">Approval status</label><Select options={APPROVAL_OPTIONS} value={filters.approvalStatus} onChange={value => updateFilter('approvalStatus', value)} allowClear className="w-full" /></Col>
                 <Col xs={24} sm={12} lg={6}><label className="mb-1 block text-xs text-gray-500">Conversion state</label><Select options={CONVERSION_OPTIONS} value={filters.conversionState} onChange={value => updateFilter('conversionState', value)} allowClear className="w-full" /></Col>
                 <Col xs={24} sm={12} lg={6}><label className="mb-1 block text-xs text-gray-500">Has conversions</label><Select options={[{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }]} value={filters.converted} onChange={value => updateFilter('converted', value)} allowClear className="w-full" /></Col>
-                <Col xs={24} sm={12} lg={6}><label className="mb-1 block text-xs text-gray-500">Stock status</label><Select options={STOCK_OPTIONS} value={filters.stockStatus} onChange={value => updateFilter('stockStatus', value)} allowClear className="w-full" /></Col>
                 <Col xs={24} sm={12} lg={6}><label className="mb-1 block text-xs text-gray-500">Quotation date from</label><Input type="date" value={filters.dateFrom} onChange={event => updateFilter('dateFrom', event.target.value)} /></Col>
                 <Col xs={24} sm={12} lg={6}><label className="mb-1 block text-xs text-gray-500">Quotation date to</label><Input type="date" value={filters.dateTo} min={filters.dateFrom || undefined} onChange={event => updateFilter('dateTo', event.target.value)} /></Col>
                 <Col xs={24} sm={12} lg={6}><label className="mb-1 block text-xs text-gray-500">Expiring within days</label><InputNumber min={1} max={365} precision={0} value={filters.expiringWithinDays} onChange={value => updateFilter('expiringWithinDays', value ?? 30)} className="w-full" /></Col>
@@ -2177,19 +2093,6 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
       }>
       {/* Explicit Inner Scroll Container */}
       <div className="max-h-[calc(82vh-100px)] overflow-y-auto overflow-x-hidden pr-1 space-y-4 text-sm">
-        {/* Stock Status Alerts */}
-        {liveReadiness && (
-          <Alert
-            type={liveReadiness.queued ? 'info' : 'warning'}
-            showIcon
-            message={liveReadiness.queued
-              ? (liveReadiness.eligibilityReason === 'sent_preserving_approved_fifo' ? 'Approved-sent quotation remains FIFO queued' : 'Queued FIFO readiness')
-              : 'Physical-only live readiness'}
-            description={`${liveReadiness.queued
-              ? 'This allocation accounts for earlier eligible quotation demand.'
-              : 'This quotation does not consume FIFO stock until it becomes eligible.'} Last checked ${formatDate(liveReadiness.checkedAt, true)}.`}
-          />
-        )}
         {canConvert && (
           <div>
             {checkingStock && !stockCheck && (

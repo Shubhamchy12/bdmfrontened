@@ -4,9 +4,9 @@
  * Already absolute URLs (http/https) are returned as-is.
  * Empty/null values return empty string.
  */
-import { API_ORIGIN } from '../config/api.js';
+import { UPLOAD_ORIGIN } from '../config/api.js';
 
-const BACKEND_URL = API_ORIGIN;
+const BACKEND_URL = UPLOAD_ORIGIN;
 
 export function getImageUrl(path) {
   if (!path) return '';

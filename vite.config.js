@@ -22,6 +22,9 @@ export default defineConfig(({ mode }) => {
             proxy.on('proxyReq', (proxyReq) => proxyReq.removeHeader('origin'));
           },
         },
+        // Uploaded files (attendance selfies, product images...) come from the same
+        // backend that saved them.
+        '/uploads': { target, changeOrigin: true },
       },
     },
   };

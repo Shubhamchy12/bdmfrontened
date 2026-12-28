@@ -98,11 +98,16 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || `${BACKEND_ORIGIN}/api
 const apiOriginFromBase = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
 export const API_ORIGIN = /^https?:\/\//i.test(apiOriginFromBase) ? apiOriginFromBase : BACKEND_ORIGIN;
 
+// Where /uploads/... files are loaded from. In development with a relative API base the
+// Vite dev server proxies /uploads to the same backend as /api (see vite.config.js), so a
+// photo saved by a local backend is also read from it. Otherwise the API origin.
+export const UPLOAD_ORIGIN = import.meta.env.DEV && !/^https?:\/\//i.test(apiOriginFromBase) ? '' : API_ORIGIN;
+
 /** Resolve a possibly-relative upload path (e.g. /uploads/web/x.jpg) to an absolute URL. */
 export const resolveUploadUrl = (url) => {
   if (!url) return '';
   if (/^https?:\/\//i.test(url)) return url;
-  return `${API_ORIGIN}${url.startsWith('/') ? '' : '/'}${url}`;
+  return `${UPLOAD_ORIGIN}${url.startsWith('/') ? '' : '/'}${url}`;
 };
 const NO_AUTO_REFRESH_PATHS = [
   '/auth/login',

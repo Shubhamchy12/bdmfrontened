@@ -29,7 +29,8 @@ const KIND_COLORS = {
 };
 const KIND_LINKS = {
   quotation: (row) => `/sales-purchase/quotation-manager?quotation=${row._id}`,
-  product_enquiry: (row, user) => (user?.role === 'sales_executive' ? '/sales/my-enquiries' : '/finance/product-enquiries'),
+  // Sales executives see their enquiries right here (the old My Enquiries page is gone).
+  product_enquiry: (row, user) => (user?.role === 'sales_executive' ? null : '/finance/product-enquiries'),
   sales_order: () => '/sales-purchase/sales-order-dashboard',
   complaint: () => '/complaints/dashboard',
 };
@@ -140,9 +141,12 @@ function AllDocumentsPanel({ fixedKind = '' }) {
     { title: 'By', dataIndex: 'by', width: w.by, ellipsis: true, render: (v) => <span className="text-xs">{v || '—'}</span> },
     {
       title: '', key: 'open', width: w.open, align: 'center',
-      render: (_, r) => (KIND_LINKS[r.kind]
-        ? <Button type="text" size="small" icon={<EyeOutlined />} className="text-blue-600" onClick={() => navigate(KIND_LINKS[r.kind](r, user))} />
-        : null),
+      render: (_, r) => {
+        const link = KIND_LINKS[r.kind]?.(r, user);
+        return link
+          ? <Button type="text" size="small" icon={<EyeOutlined />} className="text-blue-600" onClick={() => navigate(link)} />
+          : null;
+      },
     },
   ];
 
@@ -191,7 +195,8 @@ const ApprovalWorkflow = () => {
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20, total: 0 });
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState(undefined);
-  const [activeTab, setActiveTab] = useState('documents');
+  // ?tab=enquiries (and other tab keys) opens that tab directly, e.g. from the enquiry reply popup.
+  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(window.location.search).get('tab') || 'documents');
 
   const [approveModal, setApproveModal] = useState(null);
   const [rejectModal, setRejectModal] = useState(null);

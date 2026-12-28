@@ -168,8 +168,7 @@ const menuConfig = {
       },
       { id: 'my-leads', title: 'My Leads', icon: Smartphone, path: '/se-app/leads', permission: 'lead.app', excludeRoles: ['finance_manager'] },
       { id: 'lead-management', title: 'Lead Management', icon: Target, path: '/crm/lead-management', permission: 'lead.view', excludeRoles: ['finance_manager'] },
-      // Enquiries a sales executive sent to accounts, with accounts' reply.
-      { id: 'my-enquiries', title: 'My Enquiries', icon: FileText, path: '/sales/my-enquiries', permissions: ['product.enquiry.create', 'quotation.management'], excludeRoles: ['finance_manager', 'owner', 'super_admin'] },
+      // "My Enquiries" removed: a sales executive's enquiries and replies are in Approvals → Enquiries.
       { id: 'followup-manager', title: 'Follow-Up Manager', icon: Calendar, path: '/crm/followup-manager', permission: 'lead.followup', excludeRoles: ['sales_executive', 'finance_manager'] },
       { id: 'customer-360', title: 'Customer 360', icon: Users, path: '/crm/customer-360', permission: 'lead.view' },
     ],

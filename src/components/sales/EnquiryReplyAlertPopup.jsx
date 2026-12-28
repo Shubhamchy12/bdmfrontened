@@ -83,7 +83,7 @@ export default function EnquiryReplyAlertPopup() {
       closable={false}
       maskClosable={false}
       footer={[
-        <Button key="all" onClick={() => markRead(() => navigate('/sales/my-enquiries'))}>My Enquiries</Button>,
+        <Button key="all" onClick={() => markRead(() => navigate('/approvals?tab=enquiries'))}>All Enquiries</Button>,
         <Button key="ok" type="primary" onClick={() => markRead()}>OK</Button>,
       ]}
     >

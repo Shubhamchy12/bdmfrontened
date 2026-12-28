@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Col, DatePicker, Input, InputNumber, Modal, Popover, Row, Select, Space, Table, Tag, Tooltip, message } from 'antd';
 import {
-  AppstoreAddOutlined, DeleteOutlined, EnvironmentOutlined, PlusOutlined, ReloadOutlined,
+  AppstoreAddOutlined, DeleteOutlined, EnvironmentOutlined, PercentageOutlined, PlusOutlined, ReloadOutlined,
   QuestionCircleOutlined, ShopOutlined, WhatsAppOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -79,6 +79,9 @@ const perPcOf = (item) => {
 };
 // Billed quantity is always in the product unit (boxes). Sq.ft is derived: boxes x sqftPerBox.
 const hasSqft = (item) => isBoxUnit(item) && Number(item.sqftPerBox) > 0;
+// Sq.ft entry is for tiles only. Sanitaryware, fittings etc. keep the plain pc / box quantity.
+// Older lines carry no item type: treat them as tiles only when they have a coverage.
+const isTileLine = (item) => (item.itemType ? item.itemType === 'TILES' : Number(item.sqftPerBox) > 0);
 const sqftOf = (item) => (hasSqft(item) ? round2(Number(item.quantity || 0) * item.sqftPerBox) : null);
 const qtyText = (item) => {
   const boxes = Number(item.quantity || 0);
@@ -170,14 +173,14 @@ const LineEnquiryButton = ({ item, customerName, leadId, enquiry, onSent }) => {
     </div>
   );
 };
-// Sq.ft input: keeps what is being typed locally, commits whole boxes on every change,
-// and shows the area the boxes actually cover once editing ends.
-const SqftInput = ({ item, disabled, onBoxes }) => {
-  const [draft, setDraft] = useState(null);
-  const covered = sqftOf(item);
-  const boxesFor = (sqft) => Math.max(1, Math.ceil(round2(sqft) / item.sqftPerBox - 1e-9));
+// Customer's sq.ft: empty until staff type what the customer asked for. Boxes are worked
+// out from it: customer sq.ft / coverage (SQFT per box from Product Master), rounded up.
+// The coverage itself is shown under the box, it is not the customer's area.
+const boxesForSqft = (sqft, sqftPerBox) => Math.max(1, Math.ceil(round2(sqft) / Number(sqftPerBox) - 1e-9));
+const SqftInput = ({ item, disabled, onSqft }) => {
+  const customer = Number(item.customerSqft) > 0 ? Number(item.customerSqft) : null;
   return (
-    <div>
+    <div className="flex flex-col items-center">
       <InputNumber
         size="small"
         style={{ width: 90 }}
@@ -185,19 +188,20 @@ const SqftInput = ({ item, disabled, onBoxes }) => {
         keyboard={false}
         min={0.01}
         step={0.5}
-        precision={draft === null ? 2 : undefined}
-        value={draft === null ? covered : draft}
+        value={customer}
+        placeholder="Cust. sq.ft"
         disabled={disabled}
-        aria-label="Quantity in sq.ft"
-        onFocus={() => setDraft(covered)}
-        onBlur={() => setDraft(null)}
+        aria-label="Customer sq.ft"
         onChange={(value) => {
-          if (value === null || value === undefined) { setDraft(null); return; }
-          setDraft(value);
-          onBoxes(boxesFor(value));
+          const sqft = Number(value) > 0 ? Number(value) : null;
+          onSqft(sqft, sqft ? boxesForSqft(sqft, item.sqftPerBox) : null);
         }}
       />
-      {draft !== null && draft !== covered ? <div className="mt-0.5 text-[10px] text-gray-400">= {boxesFor(draft)} box</div> : null}
+      {customer ? (
+        <div className="text-[10px] font-semibold leading-tight text-[#FF5F03]">
+          {customer} ÷ {round2(item.sqftPerBox)} = {boxesForSqft(customer, item.sqftPerBox)} box
+        </div>
+      ) : null}
     </div>
   );
 };
@@ -374,6 +378,7 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
         productCode: item.productCode,
         productImage: item.productImage || '',
         unit: item.unit || 'Unit',
+        itemType: item.product?.itemType || '',
         quantity,
         sqft: item.sqft || null,
         ...pack,
@@ -830,6 +835,7 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
       productCode: product.productCode,
       productImage: product.images?.[0] || '',
       unit: product.unit || 'Unit',
+      itemType: product.itemType || '',
       quantity: 1,
       sqft: pack.sqftPerBox,   // pre-fill sqft = 1 box worth
       ...pack,
@@ -1172,11 +1178,17 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
     },
     {
       title: 'Quantity',
-      width: 110, align: 'center',
+      width: 130, align: 'center',
       onCell: () => ({ style: { verticalAlign: 'middle' } }),
       render: (_, item) => {
         const boxUnit = isBoxUnit(item);
+        // Customer sq.ft typed: keep it and set the boxes it needs (rounded up by coverage).
+        const setCustomerSqft = (customerSqft, boxes) => updateItem(item.key, {
+          customerSqft,
+          ...(boxes ? { quantity: boxes, sqft: round2(boxes * item.sqftPerBox) } : {}),
+        });
         return (
+          <div className="flex flex-col items-center gap-1">
           <div className="flex items-center justify-center gap-1">
             <InputNumber
               size="small"
@@ -1194,10 +1206,41 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
                 // Boxes are billed whole; other units keep the decimal entry they had before.
                 const quantity = boxUnit ? Math.max(1, Math.round(value || 1)) : (value || 1);
                 const sqft = hasSqft(item) ? round2(quantity * item.sqftPerBox) : undefined;
-                updateItem(item.key, { quantity, ...(sqft !== undefined ? { sqft } : {}) });
+                // Boxes changed by hand: the customer's sq.ft no longer matches, so clear it.
+                updateItem(item.key, { quantity, customerSqft: null, ...(sqft !== undefined ? { sqft } : {}) });
               }}
             />
             <span className="text-[11px] text-gray-500">{boxUnit ? 'box' : item.unit}</span>
+          </div>
+          {boxUnit && isTileLine(item) && (hasSqft(item) ? (
+            <div className="flex items-start justify-center gap-1">
+              <SqftInput item={item} disabled={requestMode} onSqft={setCustomerSqft} />
+              <span className="pt-0.5 text-[11px] text-gray-500">sq.ft</span>
+            </div>
+          ) : (
+            <div className="text-[10px] leading-tight text-gray-400">Coverage not set<br />in Product Master</div>
+          ))}
+          </div>
+        );
+      },
+    },
+    // Its own column: what the boxes actually are, as total area and total pieces (tiles only).
+    items.some((item) => isBoxUnit(item) && isTileLine(item)) && {
+      title: 'Total', width: 130, align: 'center',
+      onCell: () => ({ style: { verticalAlign: 'middle' } }),
+      render: (_, item) => {
+        const boxes = Number(item.quantity || 0);
+        if (!isBoxUnit(item) || !isTileLine(item) || !boxes) return <span className="text-slate-300">—</span>;
+        const pcs = Number(item.piecesPerBox) > 0 ? round2(boxes * Number(item.piecesPerBox)) : null;
+        // Box, then pieces, then sq.ft. Nothing else.
+        const row = (value, unit) => (
+          <div className="text-sm font-bold text-slate-800">{value} <span className="text-[11px] font-normal text-slate-500">{unit}</span></div>
+        );
+        return (
+          <div className="space-y-0.5 tabular-nums leading-tight">
+            {row(boxes, 'box')}
+            {pcs !== null ? row(pcs, 'pc') : null}
+            {hasSqft(item) ? row(sqftOf(item), 'sq.ft') : null}
           </div>
         );
       },
@@ -1245,13 +1288,26 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
     },
     {
       // Box MRP (falls back to the resolved rate when no MRP is set). Line total is not shown.
-      title: 'MRP', width: 110, align: 'center',
+      title: 'MRP', width: 130, align: 'center',
       onCell: () => ({ style: { verticalAlign: 'middle' } }),
       render: (_, item) => {
         const price = boxPriceOf(item);
-        return price > 0
-          ? <strong className="tabular-nums text-slate-800">{priceText(price)}<span className="ml-0.5 text-[11px] font-normal text-slate-400">/ box</span></strong>
-          : <span className="text-slate-400">—</span>;
+        const hasMrp = Number(item.mrp || 0) > 0;
+        if (!(price > 0)) {
+          return <span className="text-[11px] leading-tight text-red-400">MRP not set<br />in Product Master</span>;
+        }
+        // Tiles also show the price per sq.ft: box MRP / SQFT per box (coverage).
+        const perSqft = isBoxUnit(item) && isTileLine(item) ? perSqftOf(item) : null;
+        const unitLabel = isBoxUnit(item) ? 'box' : (item.unit || 'unit');
+        return (
+          <div className="tabular-nums leading-tight">
+            <div className={`text-[10px] font-semibold uppercase tracking-wide ${hasMrp ? 'text-slate-400' : 'text-amber-600'}`}>{hasMrp ? 'MRP' : 'Rate (no MRP)'}</div>
+            <strong className="text-slate-800">{priceText(price)}<span className="ml-0.5 text-[11px] font-normal text-slate-400">/ {unitLabel}</span></strong>
+            {perSqft !== null && (
+              <div className="mt-0.5 text-[12px] font-semibold text-slate-600">{priceText(perSqft)}<span className="ml-0.5 text-[11px] font-normal text-slate-400">/ sq.ft</span></div>
+            )}
+          </div>
+        );
       },
     },
     // Appears only once a discount is selected in the "Discount %" popup.
@@ -1465,6 +1521,53 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
               >
                 {showSqftPrice ? 'Hide Sq.ft price' : 'Show Sq.ft price'}
               </Button>
+              {/* Discount for all products: just a % icon. Pick one of the allowed percentages. */}
+              {(() => {
+                const discountButton = (
+                  <Button
+                    shape="circle"
+                    icon={<PercentageOutlined />}
+                    disabled={discountDisabled || !items.length}
+                    type={lineDiscount > 0 ? 'primary' : 'default'}
+                    aria-label={lineDiscount > 0 ? `Discount ${lineDiscount}%` : 'Discount'}
+                    onClick={() => { setDiscountDraft(lineDiscount || null); setDiscountOpen((value) => !value); }}
+                  />
+                );
+                if (discountDisabled) return <Tooltip title={noDiscountTip}><span>{discountButton}</span></Tooltip>;
+                return (
+                  <Popover
+                    trigger="click"
+                    placement="bottomRight"
+                    open={discountOpen}
+                    onOpenChange={(value) => { if (!value) setDiscountOpen(false); }}
+                    title="Select discount for all products"
+                    content={(
+                      // Only up to this user's limit (set in User Management). Nothing is typed.
+                      <div className="w-64">
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {discountChoices.map((percent) => (
+                            <Button
+                              key={percent}
+                              size="small"
+                              type={lineDiscount === percent ? 'primary' : 'default'}
+                              onClick={() => applyLineDiscount(percent)}
+                              aria-label={`${percent}% discount`}
+                            >
+                              {percent}%
+                            </Button>
+                          ))}
+                        </div>
+                        <div className="mt-2 flex items-center justify-between text-[11px] text-gray-400">
+                          <span>{discountLimit !== null ? `You can give up to ${discountLimit}%` : 'Up to 100%'}</span>
+                          {lineDiscount > 0 ? <Button type="link" size="small" danger className="!h-auto !p-0 !text-[11px]" onClick={() => applyLineDiscount(0)}>No discount</Button> : null}
+                        </div>
+                      </div>
+                    )}
+                  >
+                    <Tooltip title={lineDiscount > 0 ? `Discount ${lineDiscount}% on all products` : 'Discount %'}>{discountButton}</Tooltip>
+                  </Popover>
+                );
+              })()}
               <Button type="primary" icon={<AppstoreAddOutlined />} disabled={!targetReady || requestMode} onClick={() => setBrowserOpen(true)}>
                 {requestMode ? `Approved Products (${items.length})` : `Browse Products ${items.length ? `(${items.length})` : ''}`}
               </Button>
@@ -1490,59 +1593,9 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
                 <span className="text-[11px] text-gray-400">Adding a code that is already listed adds 1 to its quantity.</span>
               </div>
             )}
-            <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 px-3 py-2">
-              {(() => {
-                const discountButton = (
-                  <Button
-                    size="middle"
-                    disabled={discountDisabled || !items.length}
-                    type={lineDiscount > 0 ? 'primary' : 'default'}
-                    onClick={() => { setDiscountDraft(lineDiscount || null); setDiscountOpen((value) => !value); }}
-                  >
-                    {lineDiscount > 0 ? `Discount ${lineDiscount}%` : 'Discount %'}
-                  </Button>
-                );
-                if (discountDisabled) return <Tooltip title={noDiscountTip}><span>{discountButton}</span></Tooltip>;
-                return (
-                  <Popover
-                    trigger="click"
-                    placement="bottomLeft"
-                    open={discountOpen}
-                    onOpenChange={(value) => { if (!value) setDiscountOpen(false); }}
-                    title="Select discount for all products"
-                    content={(
-                      // Pick one of the allowed percentages: only up to this user's limit
-                      // (set in User Management). Nothing is typed.
-                      <div className="w-64">
-                        <div className="grid grid-cols-4 gap-1.5">
-                          {discountChoices.map((percent) => (
-                            <Button
-                              key={percent}
-                              size="small"
-                              type={lineDiscount === percent ? 'primary' : 'default'}
-                              onClick={() => applyLineDiscount(percent)}
-                              aria-label={`${percent}% discount`}
-                            >
-                              {percent}%
-                            </Button>
-                          ))}
-                        </div>
-                        <div className="mt-2 flex items-center justify-between text-[11px] text-gray-400">
-                          <span>{discountLimit !== null ? `You can give up to ${discountLimit}%` : 'Up to 100%'}</span>
-                          {lineDiscount > 0 ? <Button type="link" size="small" danger className="!h-auto !p-0 !text-[11px]" onClick={() => applyLineDiscount(0)}>No discount</Button> : null}
-                        </div>
-                      </div>
-                    )}
-                  >
-                    {discountButton}
-                  </Popover>
-                );
-              })()}
-              {lineDiscount > 0 && !discountDisabled ? (
-                <Button size="middle" type="text" onClick={() => applyLineDiscount(0)}>Clear</Button>
-              ) : null}
-              {/* WhatsApp enquiry is not offered to sales executives. */}
-              {items.length && user?.role !== 'sales_executive' ? (
+            {/* WhatsApp enquiry is not offered to sales executives. Discount is the % icon at the top right. */}
+            {items.length && user?.role !== 'sales_executive' ? (
+              <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 px-3 py-2">
                 <Button
                   icon={<WhatsAppOutlined />}
                   onClick={sendEnquiry}
@@ -1550,8 +1603,8 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
                 >
                   Enquiry
                 </Button>
-              ) : null}
-            </div>
+              </div>
+            ) : null}
             <Table
               rowKey="key" columns={columns} dataSource={items} pagination={false} loading={pricing}
               size="small" scroll={{ x: 880 }} sticky

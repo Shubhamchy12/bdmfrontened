@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Alert, Card, DatePicker, Image, Spin, Table, Tag } from 'antd';
+import { Alert, Card, Collapse, DatePicker, Image, Spin, Table, Tag } from 'antd';
+import { CalendarOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import selfService from '../../services/selfService.js';
 import getImageUrl from '../../utils/imageUrl.js';
@@ -105,9 +106,22 @@ export default function MyAttendance({ embedded = false, refreshKey = 0 }) {
             ))}
           </div>
 
-          <Card size="small" title="Month Calendar">
-            <AttendanceCalendar calendar={data.calendar || []} />
-          </Card>
+          {/* Closed by default; tap to open the full month. */}
+          <Collapse
+            className="bg-white"
+            items={[{
+              key: 'calendar',
+              label: (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-700"><CalendarOutlined className="mr-2 text-[#FF5F03]" />Month Calendar · {month.format('MMMM YYYY')}</span>
+                  <span className="text-xs text-slate-500">
+                    {summary?.present ?? 0} present · {summary?.absent ?? 0} absent · {summary?.leave ?? 0} leave — tap to open
+                  </span>
+                </div>
+              ),
+              children: <AttendanceCalendar calendar={data.calendar || []} />,
+            }]}
+          />
 
           <Card size="small" title="Daily Check-in / Check-out">
             <Table size="small" rowKey="_id" columns={columns} dataSource={data.records} pagination={false} scroll={{ x: 'max-content', y: 420 }} locale={{ emptyText: 'No attendance recorded for this month' }} />

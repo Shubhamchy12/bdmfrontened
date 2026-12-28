@@ -15,6 +15,33 @@ import { dateTime, money } from './fieldUi.jsx';
  * executive never leaves the field layout and live location tracking keeps running.
  */
 
+// Customer's sq.ft under a box quantity: empty until staff type what the customer asked for;
+// boxes = customer sq.ft / coverage (SQFT per box from Product Master), rounded up.
+function SqftBox({ sqftPerBox, value, onSqft }) {
+  const coverage = Math.round(Number(sqftPerBox) * 100) / 100;
+  const boxesFor = (sqft) => Math.max(1, Math.ceil(Math.round(sqft * 100) / 100 / Number(sqftPerBox) - 1e-9));
+  const customer = Number(value) > 0 ? Number(value) : null;
+  return (
+    <div className="mt-1">
+      <InputNumber
+        className="w-full"
+        min={0.01}
+        controls={false}
+        value={customer}
+        placeholder="Customer sq.ft"
+        addonAfter="sq.ft"
+        inputMode="decimal"
+        aria-label="Customer sq.ft"
+        onChange={(next) => {
+          const sqft = Number(next) > 0 ? Number(next) : null;
+          onSqft(sqft, sqft ? boxesFor(sqft) : null);
+        }}
+      />
+      {customer ? <div className="mt-0.5 text-[11px] font-semibold text-[#FF5F03]">{customer} ÷ {coverage} = {boxesFor(customer)} box</div> : null}
+    </div>
+  );
+}
+
 export const REQUEST_STATUS = {
   submitted: { text: 'Waiting for approval', color: 'gold' },
   approved: { text: 'Approved — ready to process', color: 'blue' },
@@ -74,10 +101,11 @@ export function NewOrderRequestDrawer({ open, presetDealer = null, onClose, onCr
   const addProduct = (id) => {
     const p = products.find((x) => x._id === id);
     if (!p || lines.some((l) => l.product === id)) return;
-    setLines((cur) => [...cur, { product: p._id, name: p.itemName, code: p.productCode, unit: p.unit || 'Box', stock: p.stockAvailable || 0, size: p.tileSize, quantity: 1 }]);
+    setLines((cur) => [...cur, { product: p._id, name: p.itemName, code: p.productCode, unit: p.unit || 'Box', stock: p.stockAvailable || 0, size: p.tileSize, itemType: p.itemType || '', sqftPerBox: Number(p.sqftPerBox) || 0, piecesPerBox: Number(p.piecesPerBox) || 0, quantity: 1 }]);
     setProductSearch('');
   };
-  const setQty = (id, quantity) => setLines((cur) => cur.map((l) => (l.product === id ? { ...l, quantity } : l)));
+  // Boxes changed by hand: the customer's sq.ft no longer matches, so it is cleared.
+  const setQty = (id, quantity) => setLines((cur) => cur.map((l) => (l.product === id ? { ...l, quantity, customerSqft: null } : l)));
   const ready = dealer?._id && lines.length > 0 && lines.every((l) => Number(l.quantity) > 0);
 
   const submit = async () => {
@@ -142,6 +170,19 @@ export function NewOrderRequestDrawer({ open, presetDealer = null, onClose, onCr
                   <Button type="text" danger icon={<DeleteOutlined />} aria-label="Remove" onClick={() => setLines((cur) => cur.filter((x) => x.product !== l.product))} />
                 </div>
                 <InputNumber className="!mt-1 w-full" min={0.001} value={l.quantity} onChange={(v) => setQty(l.product, v)} addonAfter={l.unit} inputMode="decimal" />
+                {/* Sq.ft for tiles only; sanitaryware etc. keep the plain pc / box quantity. */}
+                {/box/i.test(l.unit || '') && (l.itemType ? l.itemType === 'TILES' : Number(l.sqftPerBox) > 0) && (Number(l.sqftPerBox) > 0
+                  ? <SqftBox sqftPerBox={l.sqftPerBox} value={l.customerSqft} onSqft={(customerSqft, boxes) => setLines((cur) => cur.map((x) => (x.product === l.product ? { ...x, customerSqft, ...(boxes ? { quantity: boxes } : {}) } : x)))} />
+                  : <div className="mt-1 text-[11px] text-gray-400">Sq.ft: coverage not set in Product Master</div>)}
+                {/* What the boxes actually are: total area and total pieces (tiles only). */}
+                {/box/i.test(l.unit || '') && (l.itemType ? l.itemType === 'TILES' : Number(l.sqftPerBox) > 0) && Number(l.quantity) > 0 && (
+                  <div className="mt-1 flex flex-wrap gap-x-3 rounded border border-gray-200 bg-gray-50 px-2 py-1 text-xs font-semibold tabular-nums text-gray-700">
+                    <span className="text-[10px] font-semibold uppercase text-gray-400">Total</span>
+                    <span>{Number(l.quantity)} box</span>
+                    {Number(l.piecesPerBox) > 0 && <span>{Math.round(Number(l.quantity) * Number(l.piecesPerBox) * 100) / 100} pc</span>}
+                    {Number(l.sqftPerBox) > 0 && <span>{Math.round(Number(l.quantity) * Number(l.sqftPerBox) * 100) / 100} sq.ft</span>}
+                  </div>
+                )}
                 {Number(l.quantity) > Number(l.stock) && <div className="mt-1 text-[11px] text-orange-600">More than current stock. The short part will go to the dealer with an expected date.</div>}
               </div>
             ))}
