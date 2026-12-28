@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Alert, Card, Descriptions, Spin, Tag } from 'antd';
+import { Alert, Card, Descriptions, Spin, Tabs, Tag } from 'antd';
 import selfService from '../../services/selfService.js';
+import CheckInCard from './CheckInCard.jsx';
+import MyAttendance from './MyAttendance.jsx';
+import MyLeaves from './MyLeaves.jsx';
+import MySalary from './MySalary.jsx';
 import { formatDate } from './format.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 
@@ -40,6 +44,8 @@ export default function MyProfile() {
   const { user: authUser } = useAuth();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
+  const [tab, setTab] = useState('attendance');
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -63,10 +69,8 @@ export default function MyProfile() {
 
   const { employee: emp, user } = data;
 
-  return (
+  const details = (
     <div className="space-y-3">
-      <h1 className="text-lg font-semibold text-gray-800">My Profile</h1>
-
       <Card size="small" title="Employee Details">
         <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }} bordered>
           <Descriptions.Item label="Name">{show(emp.name)}</Descriptions.Item>
@@ -114,6 +118,37 @@ export default function MyProfile() {
           </Descriptions>
         </Card>
       )}
+    </div>
+  );
+
+  const refresh = () => setRefreshKey((k) => k + 1);
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-3">
+        <div className="flex h-11 w-11 items-center justify-center rounded-full bg-orange-50 text-lg font-bold text-[#FF5F03]">
+          {String(emp.name || '?').charAt(0).toUpperCase()}
+        </div>
+        <div>
+          <h1 className="text-lg font-semibold text-gray-800 leading-tight">{emp.name}</h1>
+          <div className="text-xs text-slate-500">{[emp.empId, emp.designation, emp.department].filter(Boolean).join(' · ')}</div>
+        </div>
+      </div>
+
+      <CheckInCard onChange={refresh} />
+
+      <div className="rounded-xl border border-slate-200 bg-white px-4 pb-4">
+        <Tabs
+          activeKey={tab}
+          onChange={setTab}
+          items={[
+            { key: 'attendance', label: 'My Attendance', children: <MyAttendance embedded refreshKey={refreshKey} /> },
+            { key: 'leave', label: 'Leave', children: <MyLeaves onChange={refresh} /> },
+            { key: 'salary', label: 'Salary & Slips', children: <MySalary embedded /> },
+            { key: 'profile', label: 'Profile Details', children: details },
+          ]}
+        />
+      </div>
     </div>
   );
 }

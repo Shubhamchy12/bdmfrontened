@@ -307,7 +307,7 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
   const [form, setForm] = useState({
     quotationDate: dayjs().format('YYYY-MM-DD'), validUntil: defaultValidUntil(),
     freightCharges: 0, loadingCharges: 0, installationCharges: 0, otherCharges: 0,
-    remarks: '', termsAndConditions: 'Prices are subject to change.',
+    remarks: '', termsAndConditions: '',
     discountPercent: 0,
   });
   const pricingTimer = useRef(null);
@@ -1064,7 +1064,7 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
     setForm({
       quotationDate: dayjs().format('YYYY-MM-DD'), validUntil: defaultValidUntil(),
       freightCharges: 0, loadingCharges: 0, installationCharges: 0, otherCharges: 0,
-      remarks: '', termsAndConditions: 'Prices are subject to change.',
+      remarks: '', termsAndConditions: '',
       discountPercent: 0,
     });
     setShowPcPrice(false);
@@ -1642,8 +1642,8 @@ const AuthoritativeQuotationModal = ({ open, onClose, onSuccess, dealerOrderRequ
                     <Input.TextArea id="quotation-remarks" rows={3} value={form.remarks} onChange={(event) => setForm((current) => ({ ...current, remarks: event.target.value }))} placeholder="Internal or customer remarks" />
                   </Col>
                   <Col xs={24} md={12}>
-                    <label htmlFor="quotation-terms" className="mb-1 block text-xs text-gray-500">Terms & conditions</label>
-                    <Input.TextArea id="quotation-terms" rows={3} value={form.termsAndConditions} onChange={(event) => setForm((current) => ({ ...current, termsAndConditions: event.target.value }))} placeholder="Terms and conditions" />
+                    <label htmlFor="quotation-terms" className="mb-1 block text-xs text-gray-500">Additional terms (standard terms are printed automatically)</label>
+                    <Input.TextArea id="quotation-terms" rows={3} value={form.termsAndConditions} onChange={(event) => setForm((current) => ({ ...current, termsAndConditions: event.target.value }))} placeholder="Optional extra terms for this quotation" />
                   </Col>
                 </Row>
               </Section>

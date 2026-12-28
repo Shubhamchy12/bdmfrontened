@@ -1,5 +1,6 @@
 import getImageUrl from './imageUrl.js';
 import { packOf } from './productPack.js';
+import { QUOTATION_TERMS, extraQuotationTerms } from './quotationTerms.js';
 
 const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve',
   'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
@@ -239,7 +240,8 @@ export function buildQuotationPrintHtml(q) {
 <div class="below">
   <div class="left">
     <div class="sec"><h4>Amount in Words</h4><div class="words">${esc(amountInWords(q.grandTotal))}</div></div>
-    ${q.termsAndConditions ? `<div class="sec"><h4>Terms &amp; Conditions</h4><div class="small">${lines(q.termsAndConditions)}</div></div>` : ''}
+    <div class="sec"><h4>Terms &amp; Conditions</h4><ol class="small" style="margin:0;padding-left:16px">${QUOTATION_TERMS.map((t) => `<li style="margin-bottom:2px">${esc(t)}</li>`).join('')}</ol>
+      ${extraQuotationTerms(q.termsAndConditions) ? `<div class="small" style="margin-top:4px"><strong>Additional terms:</strong><br>${lines(extraQuotationTerms(q.termsAndConditions))}</div>` : ''}</div>
     ${q.remarks ? `<div class="sec"><h4>Remarks</h4><div class="small">${lines(q.remarks)}</div></div>` : ''}
     ${company.bankName || company.bankAccountNumber ? `<div class="sec"><h4>Bank Details</h4><div class="small">${esc(joinParts([company.bankName, company.bankAccountNumber ? `A/c ${company.bankAccountNumber}` : '', company.bankIfsc ? `IFSC ${company.bankIfsc}` : '', company.bankBranch], ' | '))}</div></div>` : ''}
   </div>

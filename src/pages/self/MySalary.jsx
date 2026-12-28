@@ -48,7 +48,8 @@ const amountRows = (items) => (
   />
 );
 
-export default function MySalary() {
+// embedded: shown inside My Profile (no page title).
+export default function MySalary({ embedded = false }) {
   const { hasPermission } = useAuth();
   const currentYear = dayjs().year();
   const [year, setYear] = useState(currentYear);
@@ -109,7 +110,8 @@ export default function MySalary() {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between flex-wrap gap-2">
-        <h1 className="text-lg font-semibold text-gray-800">My Salary</h1>
+        {embedded ? <div className="text-sm font-semibold text-slate-700">Salary &amp; Salary Slips</div>
+          : <h1 className="text-lg font-semibold text-gray-800">My Salary</h1>}
         <Select value={year} options={yearOptions} onChange={setYear} style={{ width: 100 }} />
       </div>
 

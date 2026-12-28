@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Table, Button, Input, Select, Tag, Space, Modal, Form, DatePicker, Card, Statistic, Row, Col, message, TimePicker } from 'antd';
-import { SearchOutlined, ReloadOutlined, PlusOutlined, CheckCircleOutlined, CloseCircleOutlined, ClockCircleOutlined, CalendarOutlined } from '@ant-design/icons';
+import { Table, Button, Input, Select, Tag, Space, Modal, Form, DatePicker, Card, Statistic, Row, Col, message, TimePicker, Image } from 'antd';
+import { SearchOutlined, ReloadOutlined, PlusOutlined, CheckCircleOutlined, CloseCircleOutlined, ClockCircleOutlined, CalendarOutlined, EnvironmentOutlined } from '@ant-design/icons';
 import hrmsService from '../../services/hrmsService.js';
+import getImageUrl from '../../utils/imageUrl.js';
 import dayjs from 'dayjs';
 
 const AttendanceDashboard = () => {
@@ -108,6 +109,30 @@ const AttendanceDashboard = () => {
     { title: 'Department', key: 'department', width: 120, render: (_, r) => <span className="text-sm">{r.employee?.department || '-'}</span> },
     { title: 'Punch In', dataIndex: 'punchIn', key: 'punchIn', width: 100, render: v => v ? <span className="text-sm text-green-600 font-medium">{dayjs(v).format('HH:mm')}</span> : <span className="text-gray-400">—</span> },
     { title: 'Punch Out', dataIndex: 'punchOut', key: 'punchOut', width: 100, render: v => v ? <span className="text-sm text-red-500 font-medium">{dayjs(v).format('HH:mm')}</span> : <span className="text-gray-400">—</span> },
+    {
+      title: 'Photos', key: 'photos', width: 110,
+      render: (_, r) => (r.punchInSelfie || r.punchOutSelfie ? (
+        <Image.PreviewGroup>
+          <Space size={4}>
+            {r.punchInSelfie && <Image src={getImageUrl(r.punchInSelfie)} width={36} height={36} style={{ objectFit: 'cover' }} className="rounded" title="Check-in photo" />}
+            {r.punchOutSelfie && <Image src={getImageUrl(r.punchOutSelfie)} width={36} height={36} style={{ objectFit: 'cover' }} className="rounded" title="Check-out photo" />}
+          </Space>
+        </Image.PreviewGroup>
+      ) : <span className="text-gray-400">—</span>),
+    },
+    {
+      title: 'Location', key: 'location', width: 160, ellipsis: true,
+      render: (_, r) => {
+        const loc = r.punchInLocation;
+        if (loc?.lat == null || loc?.lng == null) return <span className="text-gray-400">—</span>;
+        return (
+          <a href={`https://www.google.com/maps?q=${loc.lat},${loc.lng}`} target="_blank" rel="noreferrer" className="text-xs text-blue-600">
+            <EnvironmentOutlined className="mr-1" />{loc.address || `${Number(loc.lat).toFixed(4)}, ${Number(loc.lng).toFixed(4)}`}
+          </a>
+        );
+      },
+    },
+    { title: 'Source', dataIndex: 'source', key: 'source', width: 80, render: v => <span className="text-xs text-gray-500">{v === 'Web' ? 'My Profile / Web' : v || '—'}</span> },
     { title: 'Status', dataIndex: 'status', key: 'status', width: 100, render: s => getStatusTag(s) },
     {
       title: 'Total Hours', key: 'hours', width: 100,
@@ -161,7 +186,7 @@ const AttendanceDashboard = () => {
 
       {/* Table */}
       <div className="bg-white rounded-lg border border-gray-200">
-        <Table columns={columns} dataSource={attendance} rowKey={r => r._id || r.employeeId || Math.random()} loading={loading} size="middle" scroll={{ x: 800 }}
+        <Table columns={columns} dataSource={attendance} rowKey={r => r._id || r.employeeId || Math.random()} loading={loading} size="middle" scroll={{ x: 1150 }}
           pagination={{ pageSize: 50, showTotal: (t) => `${t} records` }} />
       </div>
 

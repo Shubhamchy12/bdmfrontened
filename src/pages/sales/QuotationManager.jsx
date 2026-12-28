@@ -12,8 +12,10 @@ import {
   SyncOutlined, WarningOutlined, StopOutlined, FilterOutlined, CalendarOutlined, ShoppingCartOutlined,
   HistoryOutlined, AuditOutlined, ShopOutlined, SafetyCertificateOutlined, UserOutlined,
   LockOutlined, UnlockOutlined, MailOutlined, WhatsAppOutlined, EditOutlined,
-  ClockCircleOutlined, InboxOutlined, DollarOutlined, ThunderboltOutlined
+  ClockCircleOutlined, InboxOutlined, DollarOutlined, ThunderboltOutlined,
+  PhoneOutlined, EnvironmentOutlined
 } from '@ant-design/icons';
+import { QUOTATION_TERMS, extraQuotationTerms } from '../../utils/quotationTerms.js';
 import dayjs from 'dayjs';
 import salesService from '../../services/salesService.js';
 import crmService from '../../services/crmService.js';
@@ -1120,7 +1122,7 @@ export const LegacyCreateQuotationModal = ({ open, onClose, onSuccess }) => {
     quotationDate: new Date().toISOString().split('T')[0],
     validUntil: (() => { const d = new Date(); d.setDate(d.getDate() + 30); return d.toISOString().split('T')[0]; })(),
     freightCharges: 0, loadingCharges: 0, installationCharges: 0, otherCharges: 0,
-    remarks: '', termsAndConditions: 'Prices are subject to change.',
+    remarks: '', termsAndConditions: '',
   });
 
   const [items, setItems] = useState([
@@ -1374,7 +1376,7 @@ export const LegacyCreateQuotationModal = ({ open, onClose, onSuccess }) => {
       quotationDate: new Date().toISOString().split('T')[0],
       validUntil: (() => { const d = new Date(); d.setDate(d.getDate() + 30); return d.toISOString().split('T')[0]; })(),
       freightCharges: 0, loadingCharges: 0, installationCharges: 0, otherCharges: 0, remarks: '',
-      termsAndConditions: 'Prices are subject to change.',
+      termsAndConditions: '',
     });
     setItems([{ product: '', productName: '', productCode: '', shade: '', batch: '', quantity: 1, unit: 'Box', rate: 0, discount: 0, discountType: 'flat', gstPercentage: 18 }]);
     setProductSearches({}); setProductResults({});
@@ -1663,8 +1665,8 @@ export const LegacyCreateQuotationModal = ({ open, onClose, onSuccess }) => {
               <Input.TextArea rows={2} value={form.remarks} onChange={e => setForm(f => ({ ...f, remarks: e.target.value }))} />
             </div>
             <div>
-              <label className="text-xs text-gray-500 block mb-1">Terms & Conditions</label>
-              <Input.TextArea rows={2} value={form.termsAndConditions} onChange={e => setForm(f => ({ ...f, termsAndConditions: e.target.value }))} />
+              <label className="text-xs text-gray-500 block mb-1">Additional terms (standard terms are printed automatically)</label>
+              <Input.TextArea rows={2} value={form.termsAndConditions} onChange={e => setForm(f => ({ ...f, termsAndConditions: e.target.value }))} placeholder="Optional extra terms for this quotation" />
             </div>
           </div>
           <div className="flex items-end justify-end">
@@ -2005,26 +2007,33 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-orange-50 text-[#FF5F03] font-bold border border-orange-100">
               <FileTextOutlined className="text-lg" />
             </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-lg font-bold text-gray-900 font-mono tracking-tight">{q.quotationNumber}</span>
-                <Tag color={STATUS_COLORS[effectiveStatus] || STATUS_COLORS[q.status]} className="px-2.5 py-0.5 text-xs font-semibold capitalize rounded-md border-0 m-0">
-                  {effectiveStatus?.replace(/_/g, ' ')}
-                </Tag>
-                {q.conversionState === 'partial' && <Tag color="purple" className="px-2 py-0.5 text-xs font-semibold rounded-md m-0">Partially Converted</Tag>}
-                {q.conversionState === 'full' && <Tag color="green" className="px-2 py-0.5 text-xs font-semibold rounded-md m-0">Fully Converted</Tag>}
-              </div>
-              <div className="text-xs text-gray-400 font-normal mt-0.5">
-                Quotation Date: {formatCalendarDate(q.quotationDate)} {q.createdBy?.name ? `• Created by ${q.createdBy.name}` : ''}
-              </div>
+            {/* One line: quotation number, status, valid date. */}
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-lg font-bold text-gray-900 font-mono tracking-tight">{q.quotationNumber}</span>
+              <Tag color={STATUS_COLORS[effectiveStatus] || STATUS_COLORS[q.status]} className="px-2.5 py-0.5 text-xs font-semibold capitalize rounded-md border-0 m-0">
+                {effectiveStatus?.replace(/_/g, ' ')}
+              </Tag>
+              {q.conversionState === 'partial' && <Tag color="purple" className="px-2 py-0.5 text-xs font-semibold rounded-md m-0">Partially Converted</Tag>}
+              {q.conversionState === 'full' && <Tag color="green" className="px-2 py-0.5 text-xs font-semibold rounded-md m-0">Fully Converted</Tag>}
+              <span className="text-sm font-normal text-slate-500">
+                Valid till <strong className={isExpired ? 'text-red-600' : 'text-slate-800'}>{formatCalendarDate(q.validUntil)}</strong>
+              </span>
             </div>
           </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <Tag color={isExpired ? 'red' : q.expiresInDays != null && q.expiresInDays <= 7 ? 'gold' : 'green'} className="px-2.5 py-1 text-xs font-medium rounded-md m-0">
-              {validityCountdown}
-            </Tag>
-            <QuotationStockBadge quotation={liveQuotation} />
-            <QueueModeBadge readiness={liveReadiness} />
+          {/* Customer details: name, code, phone, address. */}
+          <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-sm font-normal sm:justify-end">
+            <span className="font-bold text-slate-800">
+              {q.dealerName || q.dealer?.businessName || q.customerName || '—'}
+            </span>
+            {(q.dealerCode || q.dealer?.dealerCode) && (
+              <span className="text-slate-500">{q.dealerCode || q.dealer?.dealerCode}</span>
+            )}
+            {(q.customerPhone || q.dealer?.mobile) && (
+              <span className="text-slate-600">{q.customerPhone || q.dealer?.mobile}</span>
+            )}
+            {q.customerAddress && (
+              <span className="text-slate-500 max-w-[360px] truncate" title={q.customerAddress}>{q.customerAddress}</span>
+            )}
           </div>
         </div>
       }
@@ -2168,42 +2177,6 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
       }>
       {/* Explicit Inner Scroll Container */}
       <div className="max-h-[calc(82vh-100px)] overflow-y-auto overflow-x-hidden pr-1 space-y-4 text-sm">
-        {/* Top Hero Banner */}
-        <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-wrap items-center gap-6">
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Grand Total</div>
-                <div className="text-2xl font-bold tabular-nums text-[#FF5F03]">{formatMoney(q.grandTotal)}</div>
-              </div>
-              <div className="hidden h-10 w-px bg-slate-200 sm:block"></div>
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Customer / Dealer</div>
-                <div className="text-sm font-bold text-slate-800">{q.dealerName || q.dealer?.businessName || q.customerName || '—'}</div>
-                <div className="text-xs text-slate-500">{q.dealerCode || q.dealer?.dealerCode || q.customerPhone || '—'}</div>
-              </div>
-              <div className="hidden h-10 w-px bg-slate-200 sm:block"></div>
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Valid Through</div>
-                <div className={`text-sm font-bold ${isExpired ? 'text-red-600' : 'text-slate-800'}`}>
-                  {formatCalendarDate(q.validUntil)}
-                </div>
-                <div className="text-xs text-slate-500">{validityCountdown}</div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <div className="text-right hidden sm:block">
-                <div className="text-xs font-semibold text-slate-700">Stock Availability</div>
-                <div className="text-[11px] text-slate-400">
-                  {liveReadiness?.checkedAt ? `Checked ${formatDate(liveReadiness.checkedAt, true)}` : 'Readiness live'}
-                </div>
-              </div>
-              <QuotationStockBadge quotation={liveQuotation} />
-            </div>
-          </div>
-        </div>
-
         {/* Stock Status Alerts */}
         {liveReadiness && (
           <Alert
@@ -2278,40 +2251,65 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
           </div>
         )}
 
-        {/* Context Info Cards */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card size="small" className="shadow-sm border-gray-200" title={<div className="flex items-center gap-2 font-semibold text-slate-700"><ShopOutlined className="text-blue-500" /><span>Branch</span></div>}>
-            <div className="font-semibold text-slate-800">{q.branch?.name || '—'} {q.branch?.branchCode ? `(${q.branch.branchCode})` : ''}</div>
-            <div className="mt-1 text-xs text-slate-500 line-clamp-2">{[q.branch?.address, q.branch?.city, q.branch?.state].filter(Boolean).join(', ') || 'No branch address'}</div>
-            <div className="mt-1.5 text-xs text-slate-500">{[q.branch?.phone, q.branch?.email].filter(Boolean).join(' · ') || '—'}</div>
-            {q.branch?.gstin && <div className="mt-1 text-xs text-slate-400 font-mono">GSTIN: {q.branch.gstin}</div>}
-          </Card>
-          <Card size="small" className="shadow-sm border-gray-200" title={<div className="flex items-center gap-2 font-semibold text-slate-700"><AuditOutlined className="text-blue-500" /><span>Audience / Customer</span></div>}>
-            <div className="font-semibold text-slate-800 truncate">{q.dealerName || q.dealer?.businessName || q.customerName || '—'}</div>
-            <div className="mt-1 text-xs text-slate-500">{q.dealerCode || q.dealer?.dealerCode || q.customerPhone || '—'} · <span className="font-medium text-slate-700">{q.dealerType?.name || q.dealerTypeSnapshot?.name || q.customerType || 'Walk-in'}</span></div>
-            <div className="mt-1 text-xs text-slate-500">Tier: {q.dealerType?.pricingTier || q.dealerTypeSnapshot?.pricingTier || 'Retail'}</div>
-            <div className="mt-1 text-xs text-slate-500 truncate">{q.dealer?.ownerName ? `Owner: ${q.dealer.ownerName} · ` : ''}{q.dealer?.mobile || q.customerPhone || ''}</div>
-            <div className="mt-1 text-xs text-slate-500 truncate">{q.dealer?.address || q.customerAddress || 'No address'}</div>
-            {q.dealer?.gstin && <div className="mt-1 text-xs text-slate-400 font-mono">GSTIN: {q.dealer.gstin}</div>}
-          </Card>
-          <Card size="small" className="shadow-sm border-gray-200" title={<div className="flex items-center gap-2 font-semibold text-slate-700"><CalendarOutlined className="text-blue-500" /><span>Dates & Validity</span></div>}>
-            <div className="space-y-1.5 text-xs">
-              <div className="flex justify-between"><span className="text-slate-500">Quotation date</span><strong>{formatCalendarDate(q.quotationDate)}</strong></div>
-              <div className="flex justify-between"><span className="text-slate-500">Valid through</span><strong className={isExpired ? 'text-red-600' : ''}>{formatCalendarDate(q.validUntil)}</strong></div>
-              <div className="flex justify-between"><span className="text-slate-500">Countdown</span><Tag color={isExpired ? 'red' : q.expiresInDays != null && q.expiresInDays <= 7 ? 'gold' : 'green'} className="m-0 text-[10px]">{validityCountdown}</Tag></div>
-              <div className="flex justify-between"><span className="text-slate-500">Status</span><span><Tag className="m-0 text-[10px]">{q.status}</Tag></span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Conversion</span><span><Tag color={q.conversionState === 'partial' ? 'purple' : q.conversionState === 'full' ? 'green' : 'default'} className="m-0 text-[10px]">{q.conversionState || 'none'}</Tag></span></div>
+        {/* Two small cards side by side: Branch and Customer */}
+        {(() => {
+          const customerName = q.dealerName || q.dealer?.businessName || q.customerName || '—';
+          const customerCode = q.dealerCode || q.dealer?.dealerCode;
+          const customerPhone = q.dealer?.mobile || q.customerPhone;
+          const customerType = q.dealerType?.name || q.dealerTypeSnapshot?.name || q.customerType || 'Walk-in';
+          const customerAddress = q.dealer?.address || q.customerAddress;
+          const branchAddress = [q.branch?.address, q.branch?.city, q.branch?.state].filter(Boolean).join(', ');
+          // Small card with a coloured top strip, icon and label.
+          const infoCard = ({ icon, accent, iconClass, label, children, className = '' }) => (
+            <div className={`overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md ${className}`}>
+              <div className={`h-1 w-full ${accent}`} />
+              <div className="flex items-start gap-3 px-4 py-3">
+                <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-base ${iconClass}`}>{icon}</div>
+                <div className="min-w-0 flex-1">
+                  <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</div>
+                  {children}
+                </div>
+              </div>
             </div>
-          </Card>
-          <Card size="small" className="shadow-sm border-gray-200" title={<div className="flex items-center gap-2 font-semibold text-slate-700"><SafetyCertificateOutlined className="text-blue-500" /><span>Approval</span></div>}>
-            <div className="space-y-1.5 text-xs">
-              <div className="flex justify-between"><span className="text-slate-500">Required</span><strong>{q.approvalRequired ? 'Yes' : 'No'}</strong></div>
-              <div className="flex justify-between"><span className="text-slate-500">Status</span><Tag color={q.approvalStatus === 'approved' ? 'green' : q.approvalStatus === 'rejected' ? 'red' : 'gold'} className="m-0 text-[10px]">{q.approvalStatus || 'not_required'}</Tag></div>
-              <div className="flex justify-between"><span className="text-slate-500">Approved by</span><strong>{q.approvedBy?.name || q.approvedBy?.email || '—'}</strong></div>
-              <div className="flex justify-between"><span className="text-slate-500">Date</span><strong>{formatDate(q.approvalDate, true)}</strong></div>
+          );
+          return (
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-stretch sm:justify-between">
+              {infoCard({
+                icon: <ShopOutlined />, accent: 'bg-blue-500', iconClass: 'bg-blue-50 text-blue-600', label: 'Branch',
+                className: 'w-full sm:w-[320px]',
+                children: (
+                  <>
+                    <div className="truncate text-sm font-semibold text-slate-800" title={q.branch?.name}>{q.branch?.name || '—'}</div>
+                    {q.branch?.branchCode && <div className="font-mono text-[11px] text-slate-400">{q.branch.branchCode}</div>}
+                    {branchAddress && <div className="mt-0.5 line-clamp-2 text-xs text-slate-500">{branchAddress}</div>}
+                  </>
+                ),
+              })}
+              {infoCard({
+                icon: <UserOutlined />, accent: 'bg-[#FF5F03]', iconClass: 'bg-orange-50 text-[#FF5F03]', label: 'Customer',
+                className: 'w-full sm:w-[360px]',
+                children: (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-sm font-semibold text-slate-800" title={customerName}>{customerName}</span>
+                      <Tag className="m-0 shrink-0 rounded-md border-0 text-[10px] capitalize" color="blue">{customerType}</Tag>
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-600">
+                      {customerPhone && <span><PhoneOutlined className="mr-1 text-slate-400" />{customerPhone}</span>}
+                      {customerCode && <span className="font-mono text-slate-400">{customerCode}</span>}
+                    </div>
+                    {customerAddress && (
+                      <div className="mt-0.5 truncate text-xs text-slate-500" title={customerAddress}>
+                        <EnvironmentOutlined className="mr-1 text-slate-400" />{customerAddress}
+                      </div>
+                    )}
+                    {q.dealer?.gstin && <div className="mt-0.5 font-mono text-[11px] text-slate-400">GSTIN: {q.dealer.gstin}</div>}
+                  </>
+                ),
+              })}
             </div>
-          </Card>
-        </div>
+          );
+        })()}
 
         {/* Complete item, UOM, allocation, tax and pricing details */}
         <Card size="small" className="shadow-sm border-gray-200" title={<div className="flex items-center justify-between font-semibold text-slate-700"><span>Quotation Items ({q.items?.length || 0})</span></div>} styles={{ body: { padding: 0 } }}>
@@ -2395,7 +2393,12 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
                 {q.remarks ? <div className="whitespace-pre-wrap text-xs text-slate-600 leading-relaxed">{q.remarks}</div> : <span className="text-xs text-slate-400">No remarks</span>}
               </Card>
               <Card size="small" className="shadow-sm border-gray-200" title={<span className="font-semibold text-slate-700">Terms & Conditions</span>}>
-                {q.termsAndConditions ? <div className="whitespace-pre-wrap text-xs text-slate-600 leading-relaxed">{q.termsAndConditions}</div> : <span className="text-xs text-slate-400">No terms recorded</span>}
+                <ol className="list-decimal space-y-1 pl-4 text-xs text-slate-600 leading-relaxed">
+                  {QUOTATION_TERMS.map((term) => <li key={term}>{term}</li>)}
+                </ol>
+                {extraQuotationTerms(q.termsAndConditions) && (
+                  <div className="mt-2 whitespace-pre-wrap text-xs text-slate-600"><strong>Additional terms:</strong> {extraQuotationTerms(q.termsAndConditions)}</div>
+                )}
               </Card>
             </div>
 
@@ -2527,7 +2530,15 @@ export const ViewQuotationModal = ({ quotationId, refreshVersion = 0, onClose, o
             {quotationCharges(q).map(([label, amount]) => <div key={label} className="row"><span>{label}</span><span>{formatMoney(amount)}</span></div>)}
             <div className="row grand"><span>Grand Total</span><span>{formatMoney(q.grandTotal)}</span></div>
           </div>
-          {q.termsAndConditions && <div className="terms"><strong>Terms &amp; Conditions:</strong> {q.termsAndConditions}</div>}
+          <div className="terms">
+            <strong>Terms &amp; Conditions:</strong>
+            <ol style={{ margin: '4px 0 0', paddingLeft: '16px' }}>
+              {QUOTATION_TERMS.map((term) => <li key={term}>{term}</li>)}
+            </ol>
+            {extraQuotationTerms(q.termsAndConditions) && (
+              <div style={{ marginTop: '4px', whiteSpace: 'pre-line' }}><strong>Additional terms:</strong> {extraQuotationTerms(q.termsAndConditions)}</div>
+            )}
+          </div>
           <div className="footer">
             <div className="sign-line">Prepared By</div>
             <div className="sign-line">Authorized Signatory</div>
